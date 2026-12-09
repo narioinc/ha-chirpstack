@@ -318,7 +318,9 @@ class ChirpStackTenantCoordinator(DataUpdateCoordinator[TenantSnapshot]):
         # 5. Clean up removed applications / devices for this tenant subentry
         existing_devices = dr.async_entries_for_config_entry(dev_reg, entry_id)
         for device_entry in existing_devices:
-            if subentry_id not in device_entry.config_subentries.get(entry_id, set()):
+            if subentry_id not in device_entry.config_entries_subentries.get(
+                entry_id, set()
+            ):
                 continue
             if not (device_entry.identifiers & active_identifiers):
                 dev_reg.async_remove_device(device_entry.id)
