@@ -1,0 +1,29 @@
+# Secrets & local keys
+*.key
+.env
+.env.*
+
+# Python & virtual environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+dist/
+build/
+
+# IDE
+.vscode/
+.idea/
+.DS_Store
+
+# Docusaurus
+website/node_modules/
+website/build/
+website/.docusaurus/
+

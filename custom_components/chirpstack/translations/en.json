@@ -1,0 +1,163 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to ChirpStack v4 Server",
+        "description": "Enter your ChirpStack v4 gRPC server details and choose whether to authenticate with a Global API Key or a Tenant-specific API Key.",
+        "data": {
+          "host": "Host",
+          "port": "gRPC Port",
+          "use_tls": "Use TLS",
+          "verify_ssl": "Verify SSL certificate",
+          "auth_mode": "Authentication mode",
+          "hub_name": "Hub name (optional)"
+        }
+      },
+      "auth_global": {
+        "title": "Global API Key",
+        "description": "Enter a ChirpStack Global API Key to discover all tenants on this server.",
+        "data": {
+          "api_key": "Global API Key"
+        }
+      },
+      "select_tenants": {
+        "title": "Select Tenants",
+        "description": "Choose which tenants to monitor in this ChirpStack Hub. You can add more tenants later from the hub.",
+        "data": {
+          "tenants": "Tenants"
+        }
+      },
+      "auth_tenant": {
+        "title": "Tenant API Key",
+        "description": "Enter the Tenant UUID and its Tenant-scoped API Key. Additional tenants can be added to this same hub afterwards.",
+        "data": {
+          "tenant_id": "Tenant ID (UUID)",
+          "api_key": "Tenant API Key"
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigure ChirpStack Hub",
+        "description": "Update connection settings or set/rotate the hub Global API Key (leave API key blank to keep current).",
+        "data": {
+          "host": "Host",
+          "port": "gRPC Port",
+          "use_tls": "Use TLS",
+          "verify_ssl": "Verify SSL certificate",
+          "hub_name": "Hub name",
+          "api_key": "Global API Key (optional)"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Reauthenticate ChirpStack Hub",
+        "description": "The Global API Key for this ChirpStack Hub is no longer valid. Enter a new Global API Key.",
+        "data": {
+          "api_key": "Global API Key"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not connect to the ChirpStack gRPC server.",
+      "invalid_auth": "Authentication failed. Check your API key (note: a Tenant API Key cannot be used in Global API Key mode).",
+      "not_global_key": "This API key cannot list tenants. Use a Global API Key or switch to Tenant API Key mode.",
+      "invalid_tenant_permission": "This API key does not have permission to access the specified tenant.",
+      "tenant_not_found": "The specified Tenant ID was not found on this ChirpStack server.",
+      "unknown": "An unexpected error occurred."
+    },
+    "abort": {
+      "already_configured": "This ChirpStack server hub is already configured.",
+      "reauth_successful": "Reauthentication succeeded.",
+      "reconfigure_successful": "Hub settings updated."
+    }
+  },
+  "config_subentries": {
+    "tenant": {
+      "entry_type": "Tenant",
+      "initiate_flow": {
+        "user": "Add Tenant",
+        "reconfigure": "Reconfigure Tenant"
+      },
+      "step": {
+        "user": {
+          "title": "Add ChirpStack Tenant",
+          "description": "Add a tenant to this ChirpStack Hub. All applications and devices (online and offline) under this tenant will appear automatically.",
+          "data": {
+            "tenant_id": "Tenant",
+            "api_key": "Tenant API Key (optional if hub uses Global API Key)"
+          }
+        },
+        "reconfigure": {
+          "title": "Reconfigure Tenant",
+          "description": "Update the API key for tenant {tenant_name} ({tenant_id}). Leave blank to inherit the hub Global API Key if configured.",
+          "data": {
+            "api_key": "Tenant API Key"
+          }
+        }
+      },
+      "error": {
+        "already_configured": "This tenant is already added to this ChirpStack Hub.",
+        "api_key_required": "A Tenant API Key is required because this hub has no Global API Key.",
+        "cannot_connect": "Could not connect to the ChirpStack gRPC server.",
+        "invalid_auth": "Authentication failed. Check your API key (note: a Tenant API Key cannot be used in Global API Key mode).",
+        "invalid_tenant_permission": "This API key does not have permission to access the specified tenant.",
+        "tenant_not_found": "The specified Tenant ID was not found.",
+        "unknown": "An unexpected error occurred."
+      },
+      "abort": {
+        "all_tenants_configured": "All tenants on this ChirpStack server are already configured in this hub.",
+        "cannot_connect": "Could not connect to the ChirpStack gRPC server.",
+        "invalid_auth": "The hub Global API Key is no longer valid.",
+        "reconfigure_successful": "Tenant updated.",
+        "unknown": "An unexpected error occurred."
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "ChirpStack Hub Options",
+        "description": "Configure polling frequency and offline detection thresholds.",
+        "data": {
+          "scan_interval": "Polling interval (seconds)",
+          "offline_multiplier": "Uplink interval multiplier for offline detection",
+          "offline_fallback_hours": "Fallback offline timeout when uplink interval is unset (hours)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "connectivity": {
+        "name": "Connectivity"
+      },
+      "external_power": {
+        "name": "External power"
+      }
+    },
+    "sensor": {
+      "last_seen": {
+        "name": "Last seen"
+      },
+      "battery": {
+        "name": "Battery"
+      },
+      "link_margin": {
+        "name": "Link margin"
+      },
+      "app_devices": {
+        "name": "Devices"
+      },
+      "tenant_applications": {
+        "name": "Applications"
+      },
+      "tenant_devices": {
+        "name": "Devices"
+      }
+    }
+  },
+  "issues": {
+    "tenant_auth_failed": {
+      "title": "ChirpStack tenant authentication failed",
+      "description": "Authentication failed for tenant {tenant_name} on hub {hub_name}. Reconfigure the tenant to update its API key."
+    }
+  }
+}

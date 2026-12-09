@@ -1,0 +1,309 @@
+"""Async gRPC client for ChirpStack v4."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime
+import ssl
+from typing import Any
+
+from chirpstack_api import api as chirpstack_api
+import grpc
+
+from .const import GRPC_TIMEOUT_SECONDS, PAGE_SIZE
+from .models import ApplicationInfo, DeviceInfo, DeviceProfileInfo, TenantInfo
+
+
+class ChirpStackError(Exception):
+    """Base exception for ChirpStack API errors."""
+
+
+class ChirpStackConnectionError(ChirpStackError):
+    """Raised when the ChirpStack server cannot be reached or times out."""
+
+
+class ChirpStackAuthError(ChirpStackError):
+    """Raised when the API key is invalid or expired."""
+
+
+class ChirpStackPermissionError(ChirpStackError):
+    """Raised when the API key lacks permission for the requested resource."""
+
+
+class ChirpStackNotFoundError(ChirpStackError):
+    """Raised when the requested tenant, application, or profile is not found."""
+
+
+def _auth_metadata(api_key: str) -> list[tuple[str, str]]:
+    """Build gRPC bearer authorization metadata."""
+    return [("authorization", f"Bearer {api_key.strip()}")]
+
+
+def _proto_timestamp_to_datetime(msg: Any, field_name: str) -> datetime | None:
+    """Convert an optional protobuf Timestamp field to a UTC datetime."""
+    if not msg.HasField(field_name):
+        return None
+    ts = getattr(msg, field_name)
+    if ts.seconds == 0 and ts.nanos == 0:
+        return None
+    return ts.ToDatetime(tzinfo=UTC)
+
+
+def _fetch_server_certificate_pem(host: str, port: int) -> bytes:
+    """Fetch a server's TLS certificate in PEM format (runs in executor)."""
+    pem = ssl.get_server_certificate((host, port))
+    return pem.encode("utf-8")
+
+
+def _map_rpc_error(err: grpc.aio.AioRpcError) -> ChirpStackError:
+    """Map gRPC errors to typed ChirpStack exceptions."""
+    code = err.code()
+    details = err.details() or str(err)
+    if code == grpc.StatusCode.UNAUTHENTICATED:
+        return ChirpStackAuthError(details)
+    if code == grpc.StatusCode.PERMISSION_DENIED:
+        return ChirpStackPermissionError(details)
+    if code == grpc.StatusCode.NOT_FOUND:
+        return ChirpStackNotFoundError(details)
+    if code in (
+        grpc.StatusCode.UNAVAILABLE,
+        grpc.StatusCode.DEADLINE_EXCEEDED,
+        grpc.StatusCode.CANCELLED,
+    ):
+        return ChirpStackConnectionError(details)
+    return ChirpStackError(f"{code.name}: {details}")
+
+
+class ChirpStackClient:
+    """Async gRPC client for a single ChirpStack v4 server hub."""
+
+    def __init__(
+        self,
+        host: str,
+        port: int,
+        *,
+        use_tls: bool = True,
+        verify_ssl: bool = True,
+        timeout: float = GRPC_TIMEOUT_SECONDS,
+    ) -> None:
+        self._host = host.strip()
+        self._port = port
+        self._use_tls = use_tls
+        self._verify_ssl = verify_ssl
+        self._timeout = timeout
+        self._channel: grpc.aio.Channel | None = None
+        self._lock = asyncio.Lock()
+
+    @property
+    def target(self) -> str:
+        """Return the host:port target string."""
+        return f"{self._host}:{self._port}"
+
+    async def _ensure_channel(self) -> grpc.aio.Channel:
+        """Create and cache the async gRPC channel."""
+        if self._channel is not None:
+            return self._channel
+
+        async with self._lock:
+            if self._channel is not None:
+                return self._channel
+
+            if not self._use_tls:
+                self._channel = grpc.aio.insecure_channel(self.target)
+            elif self._verify_ssl:
+                credentials = grpc.ssl_channel_credentials()
+                self._channel = grpc.aio.secure_channel(self.target, credentials)
+            else:
+                try:
+                    pem = await asyncio.to_thread(
+                        _fetch_server_certificate_pem, self._host, self._port
+                    )
+                except OSError as err:
+                    raise ChirpStackConnectionError(
+                        f"Failed to retrieve TLS certificate from {self.target}: {err}"
+                    ) from err
+                credentials = grpc.ssl_channel_credentials(root_certificates=pem)
+                self._channel = grpc.aio.secure_channel(self.target, credentials)
+
+            return self._channel
+
+    async def async_close(self) -> None:
+        """Close the underlying gRPC channel."""
+        if self._channel is not None:
+            channel = self._channel
+            self._channel = None
+            await channel.close()
+
+    async def list_tenants(self, api_key: str) -> list[TenantInfo]:
+        """List all tenants on the ChirpStack server (requires Global API key)."""
+        channel = await self._ensure_channel()
+        stub = chirpstack_api.TenantServiceStub(channel)
+        metadata = _auth_metadata(api_key)
+
+        tenants: list[TenantInfo] = []
+        offset = 0
+        while True:
+            req = chirpstack_api.ListTenantsRequest(limit=PAGE_SIZE, offset=offset)
+            try:
+                resp = await stub.List(req, metadata=metadata, timeout=self._timeout)
+            except grpc.aio.AioRpcError as err:
+                raise _map_rpc_error(err) from err
+
+            for item in resp.result:
+                tenants.append(
+                    TenantInfo(
+                        tenant_id=item.id,
+                        name=item.name or item.id,
+                        description=getattr(item, "description", ""),
+                    )
+                )
+
+            offset += len(resp.result)
+            if not resp.result or offset >= resp.total_count:
+                break
+
+        return tenants
+
+    async def get_tenant(self, tenant_id: str, api_key: str) -> TenantInfo:
+        """Fetch a single tenant by UUID (works with Global or Tenant API key)."""
+        channel = await self._ensure_channel()
+        stub = chirpstack_api.TenantServiceStub(channel)
+        metadata = _auth_metadata(api_key)
+
+        req = chirpstack_api.GetTenantRequest(id=tenant_id)
+        try:
+            resp = await stub.Get(req, metadata=metadata, timeout=self._timeout)
+        except grpc.aio.AioRpcError as err:
+            raise _map_rpc_error(err) from err
+
+        tenant = resp.tenant
+        return TenantInfo(
+            tenant_id=tenant.id or tenant_id,
+            name=tenant.name or tenant_id,
+            description=tenant.description,
+        )
+
+    async def list_applications(
+        self, tenant_id: str, api_key: str
+    ) -> list[ApplicationInfo]:
+        """List all applications belonging to a tenant."""
+        channel = await self._ensure_channel()
+        stub = chirpstack_api.ApplicationServiceStub(channel)
+        metadata = _auth_metadata(api_key)
+
+        apps: list[ApplicationInfo] = []
+        offset = 0
+        while True:
+            req = chirpstack_api.ListApplicationsRequest(
+                limit=PAGE_SIZE,
+                offset=offset,
+                tenant_id=tenant_id,
+            )
+            try:
+                resp = await stub.List(req, metadata=metadata, timeout=self._timeout)
+            except grpc.aio.AioRpcError as err:
+                raise _map_rpc_error(err) from err
+
+            for item in resp.result:
+                apps.append(
+                    ApplicationInfo(
+                        application_id=item.id,
+                        tenant_id=tenant_id,
+                        name=item.name or item.id,
+                        description=item.description,
+                    )
+                )
+
+            offset += len(resp.result)
+            if not resp.result or offset >= resp.total_count:
+                break
+
+        return apps
+
+    async def list_devices(
+        self,
+        application: ApplicationInfo,
+        tenant_name: str,
+        api_key: str,
+    ) -> list[DeviceInfo]:
+        """List all devices (online and offline) belonging to an application."""
+        channel = await self._ensure_channel()
+        stub = chirpstack_api.DeviceServiceStub(channel)
+        metadata = _auth_metadata(api_key)
+
+        devices: list[DeviceInfo] = []
+        offset = 0
+        while True:
+            req = chirpstack_api.ListDevicesRequest(
+                limit=PAGE_SIZE,
+                offset=offset,
+                application_id=application.application_id,
+            )
+            try:
+                resp = await stub.List(req, metadata=metadata, timeout=self._timeout)
+            except grpc.aio.AioRpcError as err:
+                raise _map_rpc_error(err) from err
+
+            for item in resp.result:
+                has_status = item.HasField("device_status")
+                margin: int | None = None
+                external_power: bool | None = None
+                battery: float | None = None
+
+                if has_status:
+                    status = item.device_status
+                    margin = int(status.margin)
+                    external_power = bool(status.external_power_source)
+                    raw_battery = float(status.battery_level)
+                    # ChirpStack v4 uses -1 when battery level is unavailable
+                    if raw_battery >= 0.0 and not external_power:
+                        battery = round(raw_battery, 1)
+
+                devices.append(
+                    DeviceInfo(
+                        dev_eui=item.dev_eui,
+                        name=item.name or item.dev_eui,
+                        description=item.description,
+                        application_id=application.application_id,
+                        application_name=application.name,
+                        tenant_id=application.tenant_id,
+                        tenant_name=tenant_name,
+                        device_profile_id=item.device_profile_id,
+                        device_profile_name=item.device_profile_name,
+                        last_seen_at=_proto_timestamp_to_datetime(item, "last_seen_at"),
+                        created_at=_proto_timestamp_to_datetime(item, "created_at"),
+                        updated_at=_proto_timestamp_to_datetime(item, "updated_at"),
+                        has_device_status=has_status,
+                        margin=margin,
+                        external_power_source=external_power,
+                        battery_level=battery,
+                        tags=dict(item.tags),
+                    )
+                )
+
+            offset += len(resp.result)
+            if not resp.result or offset >= resp.total_count:
+                break
+
+        return devices
+
+    async def get_device_profile(
+        self, device_profile_id: str, api_key: str
+    ) -> DeviceProfileInfo:
+        """Fetch a device profile to obtain uplink_interval."""
+        channel = await self._ensure_channel()
+        stub = chirpstack_api.DeviceProfileServiceStub(channel)
+        metadata = _auth_metadata(api_key)
+
+        req = chirpstack_api.GetDeviceProfileRequest(id=device_profile_id)
+        try:
+            resp = await stub.Get(req, metadata=metadata, timeout=self._timeout)
+        except grpc.aio.AioRpcError as err:
+            raise _map_rpc_error(err) from err
+
+        dp = resp.device_profile
+        return DeviceProfileInfo(
+            device_profile_id=dp.id or device_profile_id,
+            name=dp.name or device_profile_id,
+            uplink_interval=int(getattr(dp, "uplink_interval", 0) or 0),
+        )
