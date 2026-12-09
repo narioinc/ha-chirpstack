@@ -60,17 +60,20 @@ def flatten_decoded_object(
             (lower_map[k] for k in _LON_KEYS if k in lower_map and isinstance(lower_map[k], (int, float))),
             None,
         )
-        if found_lat is not None and found_lon is not None:
-            if float(found_lat) != 0.0 or float(found_lon) != 0.0:
-                lat = float(found_lat)
-                lon = float(found_lon)
-                found_alt = next(
-                    (lower_map[k] for k in _ALT_KEYS if k in lower_map and isinstance(lower_map[k], (int, float))),
-                    None,
-                )
-                if found_alt is not None:
-                    alt = float(found_alt)
-                return True
+        if (
+            found_lat is not None
+            and found_lon is not None
+            and (float(found_lat) != 0.0 or float(found_lon) != 0.0)
+        ):
+            lat = float(found_lat)
+            lon = float(found_lon)
+            found_alt = next(
+                (lower_map[k] for k in _ALT_KEYS if k in lower_map and isinstance(lower_map[k], (int, float))),
+                None,
+            )
+            if found_alt is not None:
+                alt = float(found_alt)
+            return True
         return False
 
     _extract_gps(obj)
