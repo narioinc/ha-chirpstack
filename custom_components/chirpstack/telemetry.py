@@ -135,18 +135,25 @@ def parse_uplink_telemetry(
     rx_info = payload.get("rxInfo") or []
     if isinstance(rx_info, list) and rx_info:
         telemetry.gateway_count = len(rx_info)
-        rssis = [
-            float(rx["rssi"])
-            for rx in rx_info
-            if isinstance(rx, dict) and isinstance(rx.get("rssi"), (int, float))
-        ]
-        snrs = [
-            float(rx["snr"])
-            for rx in rx_info
-            if isinstance(rx, dict) and isinstance(rx.get("snr"), (int, float))
-        ]
-        if rssis:
-            telemetry.rssi = max(rssis)
+        best_rx: dict[str, Any] | None = None
+        best_rssi: float | None = None
+        snrs: list[float] = []
+        for rx in rx_info:
+            if not isinstance(rx, dict):
+                continue
+            rssi_val = rx.get("rssi")
+            if isinstance(rssi_val, (int, float)):
+                f_rssi = float(rssi_val)
+                if best_rssi is None or f_rssi > best_rssi:
+                    best_rssi = f_rssi
+                    best_rx = rx
+            snr_val = rx.get("snr")
+            if isinstance(snr_val, (int, float)):
+                snrs.append(float(snr_val))
+        if best_rssi is not None:
+            telemetry.rssi = best_rssi
+        if best_rx is not None and best_rx.get("gatewayId"):
+            telemetry.best_gateway_id = str(best_rx["gatewayId"])
         if snrs:
             telemetry.snr = max(snrs)
 

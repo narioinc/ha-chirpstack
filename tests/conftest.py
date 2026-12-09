@@ -13,6 +13,8 @@ from custom_components.chirpstack.models import (
     DeviceInfo,
     DeviceProfileInfo,
     GatewayInfo,
+    MulticastGroupInfo,
+    QueueItemInfo,
     TenantInfo,
 )
 
@@ -179,10 +181,36 @@ def mock_chirpstack_client(
         ]
     )
     client.list_gateways = AsyncMock(return_value=sample_gateways)
+    client.get_gateway_metrics = AsyncMock(return_value=(1250, 48))
+    client.list_multicast_groups = AsyncMock(
+        return_value=[
+            MulticastGroupInfo(
+                multicast_group_id="mc-group-1",
+                application_id="app-1111",
+                name="All Relays",
+                region="EU868",
+                group_type="CLASS_C",
+            )
+        ]
+    )
+    client.enqueue_multicast_downlink = AsyncMock(return_value="7")
+    client.set_device_disabled = AsyncMock(return_value=None)
+    client.reset_frame_counters = AsyncMock(return_value=None)
     client.get_device_profile = AsyncMock(return_value=sample_profile)
     client.enqueue_downlink = AsyncMock(return_value="queue-item-123")
     client.flush_queue = AsyncMock(return_value=None)
-    client.get_queue = AsyncMock(return_value=[])
+    client.get_queue = AsyncMock(
+        return_value=[
+            QueueItemInfo(
+                item_id="q1",
+                dev_eui="0102030405060708",
+                f_port=1,
+                confirmed=False,
+                is_pending=True,
+                f_cnt_down=1,
+            )
+        ]
+    )
     client.async_close = AsyncMock()
 
     with (

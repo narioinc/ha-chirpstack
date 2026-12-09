@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -13,6 +14,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.device_registry import DeviceEntryType
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import (
@@ -37,6 +39,7 @@ from .const import (
     DOMAIN,
     MIN_OFFLINE_THRESHOLD_SECONDS,
     PROFILE_CACHE_TTL,
+    TELEMETRY_STORE_VERSION,
 )
 from .models import (
     ApplicationInfo,
@@ -44,6 +47,7 @@ from .models import (
     DeviceProfileInfo,
     DeviceTelemetry,
     GatewayInfo,
+    MulticastGroupInfo,
     TenantInfo,
     TenantSnapshot,
 )
@@ -98,6 +102,12 @@ class ChirpStackTenantCoordinator(DataUpdateCoordinator[TenantSnapshot]):
         self.tenant_name: str = subentry.data.get(CONF_TENANT_NAME) or subentry.title
         self._profile_cache: dict[str, tuple[DeviceProfileInfo, datetime]] = {}
         self._telemetry_cache: dict[str, DeviceTelemetry] = {}
+        self._telemetry_store: Store[dict[str, Any]] = Store(
+            hass,
+            TELEMETRY_STORE_VERSION,
+            f"{DOMAIN}.{config_entry.entry_id}.{subentry.subentry_id}.telemetry",
+        )
+        self._event_listeners: dict[str, list[Callable[[str, dict[str, Any]], None]]] = {}
 
         scan_interval = int(
             config_entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
@@ -166,6 +176,45 @@ class ChirpStackTenantCoordinator(DataUpdateCoordinator[TenantSnapshot]):
         """Return True if ChirpStack reports the gateway as ONLINE."""
         return gateway.state == "ONLINE"
 
+    async def async_load_persisted_telemetry(self) -> None:
+        """Restore cached real-time telemetry from HA Store on startup."""
+        stored = await self._telemetry_store.async_load()
+        if not isinstance(stored, dict):
+            return
+        for dev_eui, item in stored.items():
+            if isinstance(item, dict) and "dev_eui" in item:
+                try:
+                    self._telemetry_cache[dev_eui] = DeviceTelemetry.from_dict(item)
+                except (KeyError, ValueError, TypeError):
+                    continue
+
+    @callback
+    def _async_schedule_telemetry_save(self) -> None:
+        """Schedule debounced persistence of real-time telemetry to HA Store."""
+        self._telemetry_store.async_delay_save(
+            lambda: {
+                eui: tel.to_dict() for eui, tel in self._telemetry_cache.items()
+            },
+            delay=10.0,
+        )
+
+    @callback
+    def async_add_device_event_listener(
+        self,
+        dev_eui: str,
+        listener: Callable[[str, dict[str, Any]], None],
+    ) -> Callable[[], None]:
+        """Register a listener for real-time events on a specific DevEUI."""
+        listeners = self._event_listeners.setdefault(dev_eui, [])
+        listeners.append(listener)
+
+        @callback
+        def _remove() -> None:
+            if dev_eui in self._event_listeners and listener in self._event_listeners[dev_eui]:
+                self._event_listeners[dev_eui].remove(listener)
+
+        return _remove
+
     @callback
     def async_process_realtime_event(
         self, event_type: str, payload: dict[str, Any]
@@ -181,6 +230,7 @@ class ChirpStackTenantCoordinator(DataUpdateCoordinator[TenantSnapshot]):
 
         now = datetime.now(UTC)
         device = self.data.devices.get(dev_eui)
+        telemetry_changed = False
 
         if event_type == "up":
             telemetry = parse_uplink_telemetry(
@@ -188,6 +238,7 @@ class ChirpStackTenantCoordinator(DataUpdateCoordinator[TenantSnapshot]):
             )
             self._telemetry_cache[dev_eui] = telemetry
             self.data.telemetry[dev_eui] = telemetry
+            telemetry_changed = True
             if device is not None:
                 self.data.devices[dev_eui] = replace(device, last_seen_at=now)
         elif event_type == "join":
@@ -198,6 +249,7 @@ class ChirpStackTenantCoordinator(DataUpdateCoordinator[TenantSnapshot]):
                 telemetry.dev_addr = str(payload["devAddr"])
             self._telemetry_cache[dev_eui] = telemetry
             self.data.telemetry[dev_eui] = telemetry
+            telemetry_changed = True
             if device is not None:
                 self.data.devices[dev_eui] = replace(device, last_seen_at=now)
         elif event_type == "status" and device is not None:
@@ -222,7 +274,11 @@ class ChirpStackTenantCoordinator(DataUpdateCoordinator[TenantSnapshot]):
             )
         elif event_type == "location":
             loc = payload.get("location") or {}
-            if isinstance(loc, dict) and isinstance(loc.get("latitude"), (int, float)) and isinstance(loc.get("longitude"), (int, float)):
+            if (
+                isinstance(loc, dict)
+                and isinstance(loc.get("latitude"), (int, float))
+                and isinstance(loc.get("longitude"), (int, float))
+            ):
                 telemetry = self._telemetry_cache.get(dev_eui) or DeviceTelemetry(
                     dev_eui=dev_eui
                 )
@@ -232,12 +288,19 @@ class ChirpStackTenantCoordinator(DataUpdateCoordinator[TenantSnapshot]):
                     telemetry.altitude = float(loc["altitude"])
                 self._telemetry_cache[dev_eui] = telemetry
                 self.data.telemetry[dev_eui] = telemetry
+                telemetry_changed = True
                 if device is not None:
                     self.data.devices[dev_eui] = replace(device, last_seen_at=now)
-        else:
-            return
 
-        self.async_set_updated_data(self.data)
+        if telemetry_changed:
+            self._async_schedule_telemetry_save()
+
+        # Notify per-device EventEntity listeners (works for up, join, status, ack, txack, log)
+        for listener in list(self._event_listeners.get(dev_eui, [])):
+            listener(event_type, payload)
+
+        if event_type in ("up", "join", "status", "location"):
+            self.async_set_updated_data(self.data)
 
     async def _fetch_profiles(
         self, profile_ids: set[str], api_key: str
@@ -290,20 +353,48 @@ class ChirpStackTenantCoordinator(DataUpdateCoordinator[TenantSnapshot]):
 
             devices: dict[str, DeviceInfo] = {}
             profile_ids: set[str] = set()
+            multicast_groups: dict[str, MulticastGroupInfo] = {}
+            pending_downlinks: dict[str, int] = {}
+
             for app in apps_list:
                 app_devices = await self.client.list_devices(app, tenant.name, api_key)
                 for dev in app_devices:
                     devices[dev.dev_eui] = dev
                     if dev.device_profile_id:
                         profile_ids.add(dev.device_profile_id)
+                    try:
+                        queue_items = await self.client.get_queue(dev.dev_eui, api_key)
+                        pending_downlinks[dev.dev_eui] = len(queue_items)
+                    except ChirpStackError:
+                        pass
 
-            # Phase 4: Gateways (gracefully skip if key lacks gateway permission)
+                try:
+                    app_mc = await self.client.list_multicast_groups(
+                        app.application_id, api_key
+                    )
+                    for mc in app_mc:
+                        multicast_groups[mc.multicast_group_id] = mc
+                except ChirpStackError:
+                    pass
+
+            # Phase 4: Gateways + 24h RX/TX metrics
             gateways: dict[str, GatewayInfo] = {}
             try:
                 gw_list = await self.client.list_gateways(
                     self.tenant_id, tenant.name, api_key
                 )
-                gateways = {gw.gateway_id: gw for gw in gw_list}
+                for gw in gw_list:
+                    rx_24h: int | None = None
+                    tx_24h: int | None = None
+                    try:
+                        rx_24h, tx_24h = await self.client.get_gateway_metrics(
+                            gw.gateway_id, api_key
+                        )
+                    except ChirpStackError:
+                        pass
+                    gateways[gw.gateway_id] = replace(
+                        gw, rx_packets_24h=rx_24h, tx_packets_24h=tx_24h
+                    )
             except ChirpStackPermissionError:
                 _LOGGER.debug(
                     "API key for tenant %s does not have gateway list permission",
@@ -351,6 +442,8 @@ class ChirpStackTenantCoordinator(DataUpdateCoordinator[TenantSnapshot]):
             applications=applications,
             devices=devices,
             gateways=gateways,
+            multicast_groups=multicast_groups,
+            pending_downlinks=pending_downlinks,
             profiles=profiles,
             telemetry=dict(self._telemetry_cache),
         )

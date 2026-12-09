@@ -76,3 +76,89 @@ flush_queue:
       description: Optional ChirpStack hub config entry ID.
       selector:
         text:
+
+enqueue_multicast_downlink:
+  name: Enqueue multicast downlink
+  description: Broadcast a LoRaWAN downlink frame to a ChirpStack multicast group.
+  fields:
+    multicast_group_id:
+      name: Multicast Group ID
+      description: UUID of the ChirpStack multicast group.
+      required: true
+      selector:
+        text:
+    f_port:
+      name: FPort
+      description: LoRaWAN application port (1–223).
+      required: true
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 223
+          mode: box
+    payload_hex:
+      name: Payload (Hex)
+      description: Raw downlink bytes encoded as hex (provide either hex or base64).
+      example: "0100ff"
+      selector:
+        text:
+    payload_base64:
+      name: Payload (Base64)
+      description: Raw downlink bytes encoded as Base64.
+      example: "AQD/"
+      selector:
+        text:
+    entry_id:
+      name: Hub Entry ID
+      description: Optional ChirpStack hub config entry ID.
+      selector:
+        text:
+
+set_device_enabled:
+  name: Enable or disable device
+  description: Enable or disable a LoRaWAN device in ChirpStack.
+  fields:
+    device_id:
+      name: Device
+      description: Home Assistant device to enable or disable.
+      selector:
+        device:
+          integration: chirpstack
+    dev_eui:
+      name: DevEUI
+      description: LoRaWAN DevEUI if not selecting a Home Assistant device.
+      selector:
+        text:
+    enabled:
+      name: Enabled
+      description: True to enable the device, False to disable it in ChirpStack.
+      required: true
+      selector:
+        boolean:
+    entry_id:
+      name: Hub Entry ID
+      description: Optional ChirpStack hub config entry ID.
+      selector:
+        text:
+
+reset_frame_counters:
+  name: Reset frame counters
+  description: Reset uplink and downlink frame counters for an activated LoRaWAN device.
+  fields:
+    device_id:
+      name: Device
+      description: Home Assistant device whose frame counters should be reset.
+      selector:
+        device:
+          integration: chirpstack
+    dev_eui:
+      name: DevEUI
+      description: LoRaWAN DevEUI if not selecting a Home Assistant device.
+      selector:
+        text:
+    entry_id:
+      name: Hub Entry ID
+      description: Optional ChirpStack hub config entry ID.
+      selector:
+        text:

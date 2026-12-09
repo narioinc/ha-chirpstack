@@ -77,6 +77,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ChirpStackConfigEntry) -
             subentry=subentry,
             client=client,
         )
+        await coordinator.async_load_persisted_telemetry()
         await coordinator.async_config_entry_first_refresh()
         coordinators[subentry_id] = coordinator
 

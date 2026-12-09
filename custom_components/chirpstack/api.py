@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import ssl
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import grpc
 from chirpstack_api import api as chirpstack_api
-from google.protobuf import struct_pb2
+from chirpstack_api import common as chirpstack_common
+from google.protobuf import struct_pb2, timestamp_pb2
 
 from .const import GRPC_TIMEOUT_SECONDS, PAGE_SIZE
 from .models import (
@@ -17,6 +18,7 @@ from .models import (
     DeviceInfo,
     DeviceProfileInfo,
     GatewayInfo,
+    MulticastGroupInfo,
     QueueItemInfo,
     TenantInfo,
 )
@@ -453,3 +455,158 @@ class ChirpStackClient:
                 break
 
         return gateways
+
+    async def get_gateway_metrics(
+        self, gateway_id: str, api_key: str
+    ) -> tuple[int, int]:
+        """Fetch 24h RX and TX packet counts for a gateway via GatewayService.GetMetrics."""
+        channel = await self._ensure_channel()
+        stub = chirpstack_api.GatewayServiceStub(channel)
+        metadata = _auth_metadata(api_key)
+
+        now = datetime.now(UTC)
+        start_ts = timestamp_pb2.Timestamp()
+        start_ts.FromDatetime(now - timedelta(hours=24))
+        end_ts = timestamp_pb2.Timestamp()
+        end_ts.FromDatetime(now)
+
+        req = chirpstack_api.GetGatewayMetricsRequest(
+            gateway_id=gateway_id,
+            start=start_ts,
+            end=end_ts,
+            aggregation=chirpstack_common.Aggregation.HOUR,
+        )
+        try:
+            resp = await stub.GetMetrics(req, metadata=metadata, timeout=self._timeout)
+        except grpc.aio.AioRpcError as err:
+            raise _map_rpc_error(err) from err
+
+        def _sum_metric(metric: Any) -> int:
+            total = 0.0
+            for ds in getattr(metric, "datasets", []):
+                total += sum(float(v) for v in getattr(ds, "data", []))
+            return int(round(total))
+
+        rx_total = _sum_metric(resp.rx_packets) if resp.HasField("rx_packets") else 0
+        tx_total = _sum_metric(resp.tx_packets) if resp.HasField("tx_packets") else 0
+        return rx_total, tx_total
+
+    # --- Multicast Groups ---
+
+    async def list_multicast_groups(
+        self, application_id: str, api_key: str
+    ) -> list[MulticastGroupInfo]:
+        """List multicast groups belonging to an application."""
+        channel = await self._ensure_channel()
+        stub = chirpstack_api.MulticastGroupServiceStub(channel)
+        metadata = _auth_metadata(api_key)
+
+        groups: list[MulticastGroupInfo] = []
+        offset = 0
+        while True:
+            req = chirpstack_api.ListMulticastGroupsRequest(
+                limit=PAGE_SIZE,
+                offset=offset,
+                application_id=application_id,
+            )
+            try:
+                resp = await stub.List(req, metadata=metadata, timeout=self._timeout)
+            except grpc.aio.AioRpcError as err:
+                raise _map_rpc_error(err) from err
+
+            for item in resp.result:
+                groups.append(
+                    MulticastGroupInfo(
+                        multicast_group_id=item.id,
+                        application_id=application_id,
+                        name=item.name or item.id,
+                        region=str(getattr(item, "region", "")),
+                        group_type=str(getattr(item, "group_type", "")),
+                    )
+                )
+
+            offset += len(resp.result)
+            if not resp.result or offset >= resp.total_count:
+                break
+
+        return groups
+
+    async def enqueue_multicast_downlink(
+        self,
+        multicast_group_id: str,
+        f_port: int,
+        data: bytes,
+        api_key: str,
+    ) -> str:
+        """Enqueue a downlink frame to a ChirpStack multicast group."""
+        channel = await self._ensure_channel()
+        stub = chirpstack_api.MulticastGroupServiceStub(channel)
+        metadata = _auth_metadata(api_key)
+
+        req = chirpstack_api.EnqueueMulticastGroupQueueItemRequest(
+            queue_item=chirpstack_api.MulticastGroupQueueItem(
+                multicast_group_id=multicast_group_id,
+                f_port=f_port,
+                data=data,
+            )
+        )
+        try:
+            resp = await stub.Enqueue(req, metadata=metadata, timeout=self._timeout)
+        except grpc.aio.AioRpcError as err:
+            raise _map_rpc_error(err) from err
+
+        return str(resp.f_cnt)
+
+    # --- Device Management ---
+
+    async def set_device_disabled(
+        self, dev_eui: str, is_disabled: bool, api_key: str
+    ) -> None:
+        """Enable or disable a LoRaWAN device in ChirpStack."""
+        channel = await self._ensure_channel()
+        stub = chirpstack_api.DeviceServiceStub(channel)
+        metadata = _auth_metadata(api_key)
+
+        try:
+            get_resp = await stub.Get(
+                chirpstack_api.GetDeviceRequest(dev_eui=dev_eui),
+                metadata=metadata,
+                timeout=self._timeout,
+            )
+            device = get_resp.device
+            device.is_disabled = is_disabled
+            await stub.Update(
+                chirpstack_api.UpdateDeviceRequest(device=device),
+                metadata=metadata,
+                timeout=self._timeout,
+            )
+        except grpc.aio.AioRpcError as err:
+            raise _map_rpc_error(err) from err
+
+    async def reset_frame_counters(self, dev_eui: str, api_key: str) -> None:
+        """Reset uplink and downlink frame counters for an activated device."""
+        channel = await self._ensure_channel()
+        stub = chirpstack_api.DeviceServiceStub(channel)
+        metadata = _auth_metadata(api_key)
+
+        try:
+            get_resp = await stub.GetActivation(
+                chirpstack_api.GetDeviceActivationRequest(dev_eui=dev_eui),
+                metadata=metadata,
+                timeout=self._timeout,
+            )
+            if not get_resp.HasField("device_activation"):
+                raise ChirpStackNotFoundError(
+                    f"Device {dev_eui} has no active session to reset"
+                )
+            activation = get_resp.device_activation
+            activation.f_cnt_up = 0
+            activation.n_f_cnt_down = 0
+            activation.a_f_cnt_down = 0
+            await stub.Activate(
+                chirpstack_api.ActivateDeviceRequest(device_activation=activation),
+                metadata=metadata,
+                timeout=self._timeout,
+            )
+        except grpc.aio.AioRpcError as err:
+            raise _map_rpc_error(err) from err

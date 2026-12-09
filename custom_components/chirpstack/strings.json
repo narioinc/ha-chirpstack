@@ -151,6 +151,24 @@
         "name": "Location"
       }
     },
+    "event": {
+      "device_event": {
+        "name": "LoRaWAN event",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "uplink": "Uplink",
+              "join": "Join",
+              "status": "Status",
+              "ack": "Downlink ACK",
+              "txack": "Downlink TX ACK",
+              "log": "Log",
+              "location": "Location"
+            }
+          }
+        }
+      }
+    },
     "sensor": {
       "last_seen": {
         "name": "Last seen"
@@ -170,6 +188,12 @@
       "frame_counter": {
         "name": "Frame counter"
       },
+      "best_gateway": {
+        "name": "Best gateway"
+      },
+      "pending_downlinks": {
+        "name": "Pending downlinks"
+      },
       "app_devices": {
         "name": "Devices"
       },
@@ -184,7 +208,20 @@
       },
       "gateway_last_seen": {
         "name": "Last seen"
+      },
+      "gateway_rx_packets": {
+        "name": "RX packets (24h)"
+      },
+      "gateway_tx_packets": {
+        "name": "TX packets (24h)"
       }
+    }
+  },
+  "device_automation": {
+    "trigger_type": {
+      "uplink_received": "Uplink received",
+      "device_joined": "Device joined network",
+      "status_received": "Device status received"
     }
   },
   "issues": {

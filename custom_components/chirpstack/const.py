@@ -12,6 +12,7 @@ PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
     Platform.BUTTON,
     Platform.DEVICE_TRACKER,
+    Platform.EVENT,
     Platform.SENSOR,
 ]
 
@@ -62,9 +63,12 @@ EVENT_CHIRPSTACK_JOIN = f"{DOMAIN}_join"
 EVENT_CHIRPSTACK_STATUS = f"{DOMAIN}_status"
 EVENT_CHIRPSTACK_EVENT = f"{DOMAIN}_event"
 
-# Home Assistant services (Phase 3)
+# Home Assistant services (Phase 3 & 5)
 SERVICE_ENQUEUE_DOWNLINK = "enqueue_downlink"
 SERVICE_FLUSH_QUEUE = "flush_queue"
+SERVICE_ENQUEUE_MULTICAST_DOWNLINK = "enqueue_multicast_downlink"
+SERVICE_SET_DEVICE_ENABLED = "set_device_enabled"
+SERVICE_RESET_FRAME_COUNTERS = "reset_frame_counters"
 
 ATTR_DEV_EUI = "dev_eui"
 ATTR_DEVICE_ID = "device_id"
@@ -74,3 +78,8 @@ ATTR_PAYLOAD_HEX = "payload_hex"
 ATTR_PAYLOAD_BASE64 = "payload_base64"
 ATTR_JSON_OBJECT = "json_object"
 ATTR_ENTRY_ID = "entry_id"
+ATTR_MULTICAST_GROUP_ID = "multicast_group_id"
+ATTR_ENABLED = "enabled"
+
+# Telemetry persistence store
+TELEMETRY_STORE_VERSION = 1
