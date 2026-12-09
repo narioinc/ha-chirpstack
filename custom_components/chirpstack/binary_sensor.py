@@ -11,9 +11,12 @@ from homeassistant.components.binary_sensor import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.device_registry import DeviceEntryType
+from homeassistant.helpers.device_registry import DeviceInfo as HADeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .coordinator import ChirpStackTenantCoordinator
+from .const import CONF_HUB_NAME, CONF_IGNORED_PAYLOAD_KEYS
+from .coordinator import ChirpStackTenantCoordinator, hub_device_identifier
 from .entity import ChirpStackDeviceEntity, ChirpStackGatewayEntity
 from .models import HubRuntimeData
 
@@ -41,13 +44,24 @@ def _infer_binary_device_class(key: str) -> BinarySensorDeviceClass | None:
     return None
 
 
+def _parse_ignored_keys(raw: str | None) -> set[str]:
+    """Parse comma-separated ignored decoded payload keys."""
+    if not raw:
+        return set()
+    return {k.strip().lower() for k in raw.split(",") if k.strip()}
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: ConfigEntry[HubRuntimeData],
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up ChirpStack binary sensors for all configured tenant subentries."""
+    """Set up ChirpStack binary sensors for the hub and all tenant subentries."""
     runtime_data = entry.runtime_data
+    ignored_keys = _parse_ignored_keys(entry.options.get(CONF_IGNORED_PAYLOAD_KEYS))
+
+    # Hub-level server connectivity binary sensor
+    async_add_entities([ChirpStackHubConnectivityBinarySensor(entry)])
 
     for subentry_id, coordinator in runtime_data.coordinators.items():
         known_dev_euis: set[str] = set()
@@ -61,6 +75,7 @@ async def async_setup_entry(
             known_devs: set[str] = known_dev_euis,
             known_gws: set[str] = known_gw_ids,
             known_bools: set[tuple[str, str]] = known_decoded_bools,
+            ignored: set[str] = ignored_keys,
         ) -> None:
             if not coord.data:
                 return
@@ -77,6 +92,8 @@ async def async_setup_entry(
                 if dev_eui not in coord.data.devices:
                     continue
                 for key, val in tel.decoded_values.items():
+                    if key.lower() in ignored:
+                        continue
                     if isinstance(val, bool) and (dev_eui, key) not in known_bools:
                         known_bools.add((dev_eui, key))
                         new_entities.append(
@@ -96,6 +113,40 @@ async def async_setup_entry(
 
         _async_sync_entities()
         entry.async_on_unload(coordinator.async_add_listener(_async_sync_entities))
+
+
+class ChirpStackHubConnectivityBinarySensor(BinarySensorEntity):
+    """Connectivity sensor for the ChirpStack Server Hub itself."""
+
+    _attr_has_entity_name = True
+    _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_translation_key = "hub_connectivity"
+
+    def __init__(self, entry: ConfigEntry[HubRuntimeData]) -> None:
+        self._entry = entry
+        self._attr_unique_id = f"{entry.entry_id}_hub_connectivity"
+        self._attr_device_info = HADeviceInfo(
+            identifiers={hub_device_identifier(entry.entry_id)},
+            name=entry.data.get(CONF_HUB_NAME) or entry.title,
+            manufacturer="ChirpStack",
+            model="ChirpStack v4 Server",
+            entry_type=DeviceEntryType.SERVICE,
+        )
+
+    async def async_added_to_hass(self) -> None:
+        """Listen to all tenant coordinators on this hub."""
+        await super().async_added_to_hass()
+        for coord in self._entry.runtime_data.coordinators.values():
+            self.async_on_remove(coord.async_add_listener(self.async_write_ha_state))
+
+    @property
+    def is_on(self) -> bool:
+        """Return True if the ChirpStack server is reachable for at least one tenant."""
+        coords = list(self._entry.runtime_data.coordinators.values())
+        if not coords:
+            return True
+        return any(c.last_update_success for c in coords)
 
 
 class ChirpStackConnectivityBinarySensor(ChirpStackDeviceEntity, BinarySensorEntity):

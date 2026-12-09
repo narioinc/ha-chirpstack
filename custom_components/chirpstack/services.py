@@ -11,15 +11,18 @@ from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, Supp
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.network import NoURLAvailableError, get_url
 
 from .api import ChirpStackError
 from .const import (
+    ATTR_APPLICATION_ID,
     ATTR_CONFIRMED,
     ATTR_DEV_EUI,
     ATTR_DEVICE_ID,
     ATTR_ENABLED,
     ATTR_ENTRY_ID,
     ATTR_F_PORT,
+    ATTR_HA_BASE_URL,
     ATTR_JSON_OBJECT,
     ATTR_MULTICAST_GROUP_ID,
     ATTR_PAYLOAD_BASE64,
@@ -30,6 +33,7 @@ from .const import (
     SERVICE_FLUSH_QUEUE,
     SERVICE_RESET_FRAME_COUNTERS,
     SERVICE_SET_DEVICE_ENABLED,
+    SERVICE_SETUP_HTTP_INTEGRATION,
 )
 from .coordinator import ChirpStackTenantCoordinator
 
@@ -87,12 +91,21 @@ RESET_FRAME_COUNTERS_SCHEMA = vol.Schema(
     }
 )
 
+SETUP_HTTP_INTEGRATION_SCHEMA = vol.Schema(
+    {
+        vol.Optional(ATTR_APPLICATION_ID): cv.string,
+        vol.Optional(ATTR_HA_BASE_URL): cv.string,
+        vol.Optional(ATTR_ENTRY_ID): cv.string,
+    }
+)
+
 _ALL_SERVICES = (
     SERVICE_ENQUEUE_DOWNLINK,
     SERVICE_FLUSH_QUEUE,
     SERVICE_ENQUEUE_MULTICAST_DOWNLINK,
     SERVICE_SET_DEVICE_ENABLED,
     SERVICE_RESET_FRAME_COUNTERS,
+    SERVICE_SETUP_HTTP_INTEGRATION,
 )
 
 
@@ -311,6 +324,59 @@ async def async_register_services(hass: HomeAssistant) -> None:
                 f"Failed to reset frame counters for {dev_eui}: {err}"
             ) from err
 
+    async def _handle_setup_http_integration(call: ServiceCall) -> ServiceResponse:
+        target_app_id = (call.data.get(ATTR_APPLICATION_ID) or "").strip() or None
+        target_entry_id = (call.data.get(ATTR_ENTRY_ID) or "").strip() or None
+        base_url = (call.data.get(ATTR_HA_BASE_URL) or "").strip().rstrip("/")
+        if not base_url:
+            try:
+                base_url = get_url(hass, allow_internal=True).rstrip("/")
+            except NoURLAvailableError as err:
+                raise ServiceValidationError(
+                    "Could not determine Home Assistant base URL; pass 'ha_base_url' explicitly."
+                ) from err
+
+        configured: list[dict[str, str]] = []
+        for entry in hass.config_entries.async_entries(DOMAIN):
+            if target_entry_id and entry.entry_id != target_entry_id:
+                continue
+            runtime_data = getattr(entry, "runtime_data", None)
+            if not runtime_data or not runtime_data.webhook_id:
+                continue
+            endpoint_url = f"{base_url}/api/webhook/{runtime_data.webhook_id}"
+
+            for coordinator in runtime_data.coordinators.values():
+                if not coordinator.data:
+                    continue
+                for app_id, app in coordinator.data.applications.items():
+                    if target_app_id and app_id != target_app_id:
+                        continue
+                    try:
+                        action = await coordinator.client.configure_http_integration(
+                            application_id=app_id,
+                            endpoint_url=endpoint_url,
+                            api_key=coordinator.api_key,
+                        )
+                    except ChirpStackError as err:
+                        raise HomeAssistantError(
+                            f"Failed to configure HTTP integration for app {app.name} ({app_id}): {err}"
+                        ) from err
+                    configured.append(
+                        {
+                            "application_id": app_id,
+                            "application_name": app.name,
+                            "status": action,
+                            "endpoint_url": endpoint_url,
+                        }
+                    )
+
+        if not configured:
+            raise ServiceValidationError(
+                "No matching ChirpStack applications were found to configure."
+            )
+
+        return {"configured_applications": configured}
+
     hass.services.async_register(
         DOMAIN,
         SERVICE_ENQUEUE_DOWNLINK,
@@ -342,6 +408,13 @@ async def async_register_services(hass: HomeAssistant) -> None:
         SERVICE_RESET_FRAME_COUNTERS,
         _handle_reset_frame_counters,
         schema=RESET_FRAME_COUNTERS_SCHEMA,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SETUP_HTTP_INTEGRATION,
+        _handle_setup_http_integration,
+        schema=SETUP_HTTP_INTEGRATION_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
     )
 
 

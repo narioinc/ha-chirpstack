@@ -194,8 +194,10 @@ def mock_chirpstack_client(
         ]
     )
     client.enqueue_multicast_downlink = AsyncMock(return_value="7")
+    client.get_device_disabled = AsyncMock(return_value=False)
     client.set_device_disabled = AsyncMock(return_value=None)
     client.reset_frame_counters = AsyncMock(return_value=None)
+    client.configure_http_integration = AsyncMock(return_value="created")
     client.get_device_profile = AsyncMock(return_value=sample_profile)
     client.enqueue_downlink = AsyncMock(return_value="queue-item-123")
     client.flush_queue = AsyncMock(return_value=None)

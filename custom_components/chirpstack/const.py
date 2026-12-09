@@ -14,6 +14,7 @@ PLATFORMS: list[Platform] = [
     Platform.DEVICE_TRACKER,
     Platform.EVENT,
     Platform.SENSOR,
+    Platform.SWITCH,
 ]
 
 # Subentry types
@@ -42,6 +43,9 @@ CONF_OFFLINE_MULTIPLIER = "offline_multiplier"
 CONF_OFFLINE_FALLBACK_HOURS = "offline_fallback_hours"
 CONF_ENABLE_MQTT = "enable_mqtt"
 CONF_MQTT_TOPIC_PREFIX = "mqtt_topic_prefix"
+CONF_IGNORED_PAYLOAD_KEYS = "ignored_payload_keys"
+CONF_PAYLOAD_UNIT_OVERRIDES = "payload_unit_overrides"
+CONF_DOWNLINK_PRESETS = "downlink_presets"
 
 # Defaults
 DEFAULT_PORT = 8080
@@ -69,6 +73,7 @@ SERVICE_FLUSH_QUEUE = "flush_queue"
 SERVICE_ENQUEUE_MULTICAST_DOWNLINK = "enqueue_multicast_downlink"
 SERVICE_SET_DEVICE_ENABLED = "set_device_enabled"
 SERVICE_RESET_FRAME_COUNTERS = "reset_frame_counters"
+SERVICE_SETUP_HTTP_INTEGRATION = "setup_http_integration"
 
 ATTR_DEV_EUI = "dev_eui"
 ATTR_DEVICE_ID = "device_id"
@@ -80,6 +85,8 @@ ATTR_JSON_OBJECT = "json_object"
 ATTR_ENTRY_ID = "entry_id"
 ATTR_MULTICAST_GROUP_ID = "multicast_group_id"
 ATTR_ENABLED = "enabled"
+ATTR_APPLICATION_ID = "application_id"
+ATTR_HA_BASE_URL = "ha_base_url"
 
 # Telemetry persistence store
 TELEMETRY_STORE_VERSION = 1

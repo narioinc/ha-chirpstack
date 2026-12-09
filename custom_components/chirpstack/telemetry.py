@@ -120,7 +120,17 @@ def parse_uplink_telemetry(
     telemetry.last_uplink_at = now
 
     if "fCnt" in payload and payload["fCnt"] is not None:
-        telemetry.f_cnt = int(payload["fCnt"])
+        new_fcnt = int(payload["fCnt"])
+        if telemetry.f_cnt is not None and new_fcnt > telemetry.f_cnt:
+            gap = new_fcnt - telemetry.f_cnt - 1
+            if 0 < gap < 1000:
+                telemetry.missed_frames += gap
+            telemetry.total_frames += 1 + (gap if 0 < gap < 1000 else 0)
+        elif telemetry.f_cnt is None or new_fcnt < telemetry.f_cnt:
+            # First frame seen or counter reset/rejoin
+            telemetry.total_frames = 1
+            telemetry.missed_frames = 0
+        telemetry.f_cnt = new_fcnt
     if "fPort" in payload and payload["fPort"] is not None:
         telemetry.f_port = int(payload["fPort"])
     if "dr" in payload and payload["dr"] is not None:

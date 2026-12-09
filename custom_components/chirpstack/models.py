@@ -107,6 +107,8 @@ class DeviceTelemetry:
     gateway_count: int | None = None
     best_gateway_id: str | None = None
     dev_addr: str | None = None
+    missed_frames: int = 0
+    total_frames: int = 0
     decoded_values: dict[str, Any] = field(default_factory=dict)
     latitude: float | None = None
     longitude: float | None = None
@@ -128,6 +130,8 @@ class DeviceTelemetry:
             "gateway_count": self.gateway_count,
             "best_gateway_id": self.best_gateway_id,
             "dev_addr": self.dev_addr,
+            "missed_frames": self.missed_frames,
+            "total_frames": self.total_frames,
             "decoded_values": dict(self.decoded_values),
             "latitude": self.latitude,
             "longitude": self.longitude,
@@ -151,6 +155,8 @@ class DeviceTelemetry:
             gateway_count=data.get("gateway_count"),
             best_gateway_id=data.get("best_gateway_id"),
             dev_addr=data.get("dev_addr"),
+            missed_frames=int(data.get("missed_frames") or 0),
+            total_frames=int(data.get("total_frames") or 0),
             decoded_values=dict(data.get("decoded_values") or {}),
             latitude=data.get("latitude"),
             longitude=data.get("longitude"),
@@ -180,6 +186,7 @@ class TenantSnapshot:
     gateways: dict[str, GatewayInfo] = field(default_factory=dict)  # keyed by gateway_id
     multicast_groups: dict[str, MulticastGroupInfo] = field(default_factory=dict)
     pending_downlinks: dict[str, int] = field(default_factory=dict)  # keyed by dev_eui
+    disabled_devices: dict[str, bool] = field(default_factory=dict)  # keyed by dev_eui
     profiles: dict[str, DeviceProfileInfo] = field(default_factory=dict)
     telemetry: dict[str, DeviceTelemetry] = field(default_factory=dict)  # keyed by dev_eui
 

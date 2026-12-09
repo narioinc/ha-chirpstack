@@ -1,0 +1,36 @@
+blueprint:
+  name: ChirpStack — LoRaWAN Low Battery Alert
+  description: Trigger an alert when a ChirpStack LoRaWAN device battery sensor drops below a configured threshold.
+  domain: automation
+  source_url: https://github.com/narioinc/ha-chirpstack/blob/main/blueprints/automation/chirpstack/low_battery_alert.yaml
+  input:
+    battery_sensor:
+      name: Battery Sensor
+      description: Select the ChirpStack device's Battery sensor (MAC DevStatus or decoded battery_pct).
+      selector:
+        entity:
+          domain: sensor
+          device_class: battery
+          integration: chirpstack
+    threshold:
+      name: Low Battery Threshold (%)
+      default: 20
+      selector:
+        number:
+          min: 1
+          max: 99
+          unit_of_measurement: "%"
+    notify_action:
+      name: Notification Action
+      description: Action(s) to run when battery drops below threshold.
+      selector:
+        action:
+
+trigger:
+  - platform: numeric_state
+    entity_id: !input battery_sensor
+    below: !input threshold
+
+action: !input notify_action
+
+mode: single

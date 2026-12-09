@@ -40,12 +40,15 @@ from .const import (
     AUTH_MODE_TENANT,
     CONF_API_KEY,
     CONF_AUTH_MODE,
+    CONF_DOWNLINK_PRESETS,
     CONF_ENABLE_MQTT,
     CONF_HOST,
     CONF_HUB_NAME,
+    CONF_IGNORED_PAYLOAD_KEYS,
     CONF_MQTT_TOPIC_PREFIX,
     CONF_OFFLINE_FALLBACK_HOURS,
     CONF_OFFLINE_MULTIPLIER,
+    CONF_PAYLOAD_UNIT_OVERRIDES,
     CONF_PORT,
     CONF_SCAN_INTERVAL,
     CONF_TENANT_ID,
@@ -743,6 +746,18 @@ class ChirpStackOptionsFlow(OptionsFlow):
                     default=opts.get(
                         CONF_MQTT_TOPIC_PREFIX, DEFAULT_MQTT_TOPIC_PREFIX
                     ),
+                ): TextSelector(TextSelectorConfig(type=TextSelectorType.TEXT)),
+                vol.Optional(
+                    CONF_IGNORED_PAYLOAD_KEYS,
+                    default=opts.get(CONF_IGNORED_PAYLOAD_KEYS, ""),
+                ): TextSelector(TextSelectorConfig(type=TextSelectorType.TEXT)),
+                vol.Optional(
+                    CONF_PAYLOAD_UNIT_OVERRIDES,
+                    default=opts.get(CONF_PAYLOAD_UNIT_OVERRIDES, ""),
+                ): TextSelector(TextSelectorConfig(type=TextSelectorType.TEXT)),
+                vol.Optional(
+                    CONF_DOWNLINK_PRESETS,
+                    default=opts.get(CONF_DOWNLINK_PRESETS, ""),
                 ): TextSelector(TextSelectorConfig(type=TextSelectorType.TEXT)),
             }
         )

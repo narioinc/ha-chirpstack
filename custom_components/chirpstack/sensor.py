@@ -21,6 +21,7 @@ from homeassistant.const import (
     UnitOfElectricCurrent,
     UnitOfElectricPotential,
     UnitOfEnergy,
+    UnitOfFrequency,
     UnitOfLength,
     UnitOfPower,
     UnitOfPressure,
@@ -29,6 +30,7 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .const import CONF_IGNORED_PAYLOAD_KEYS, CONF_PAYLOAD_UNIT_OVERRIDES
 from .coordinator import ChirpStackTenantCoordinator
 from .entity import (
     ChirpStackApplicationEntity,
@@ -117,6 +119,25 @@ def _infer_sensor_metadata(
     return None, None, SensorStateClass.MEASUREMENT
 
 
+def _parse_ignored_keys(raw: str | None) -> set[str]:
+    if not raw:
+        return set()
+    return {k.strip().lower() for k in raw.split(",") if k.strip()}
+
+
+def _parse_unit_overrides(raw: str | None) -> dict[str, str]:
+    if not raw:
+        return {}
+    overrides: dict[str, str] = {}
+    for item in raw.replace("\n", ",").split(","):
+        if "=" not in item:
+            continue
+        k, v = item.split("=", 1)
+        if k.strip() and v.strip():
+            overrides[k.strip().lower()] = v.strip()
+    return overrides
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: ConfigEntry[HubRuntimeData],
@@ -124,6 +145,8 @@ async def async_setup_entry(
 ) -> None:
     """Set up ChirpStack sensors for all configured tenant subentries."""
     runtime_data = entry.runtime_data
+    ignored_keys = _parse_ignored_keys(entry.options.get(CONF_IGNORED_PAYLOAD_KEYS))
+    unit_overrides = _parse_unit_overrides(entry.options.get(CONF_PAYLOAD_UNIT_OVERRIDES))
 
     for subentry_id, coordinator in runtime_data.coordinators.items():
         # Tenant-level diagnostic summary sensors
@@ -149,6 +172,8 @@ async def async_setup_entry(
             known_devs: set[str] = known_dev_euis,
             known_gws: set[str] = known_gw_ids,
             known_decoded: set[tuple[str, str]] = known_decoded_keys,
+            ignored: set[str] = ignored_keys,
+            overrides: dict[str, str] = unit_overrides,
         ) -> None:
             if not coord.data:
                 return
@@ -167,24 +192,33 @@ async def async_setup_entry(
                 new_entities.append(ChirpStackLastSeenSensor(coord, dev_eui))
                 new_entities.append(ChirpStackBatterySensor(coord, dev_eui))
                 new_entities.append(ChirpStackLinkMarginSensor(coord, dev_eui))
-                # Phase 2: RF uplink diagnostic sensors
+                # RF uplink & health diagnostic sensors
                 new_entities.append(ChirpStackRssiSensor(coord, dev_eui))
                 new_entities.append(ChirpStackSnrSensor(coord, dev_eui))
                 new_entities.append(ChirpStackFrameCounterSensor(coord, dev_eui))
+                new_entities.append(ChirpStackDataRateSensor(coord, dev_eui))
+                new_entities.append(ChirpStackFrequencySensor(coord, dev_eui))
+                new_entities.append(ChirpStackPacketLossSensor(coord, dev_eui))
                 new_entities.append(ChirpStackBestGatewaySensor(coord, dev_eui))
                 new_entities.append(ChirpStackPendingDownlinksSensor(coord, dev_eui))
 
-            # Phase 2: Dynamic decoded payload sensors (numeric & string fields)
+            # Dynamic decoded payload sensors (numeric & string fields)
             for dev_eui, tel in coord.data.telemetry.items():
                 if dev_eui not in coord.data.devices:
                     continue
                 for key, val in tel.decoded_values.items():
-                    if isinstance(val, bool):
+                    if isinstance(val, bool) or key.lower() in ignored:
                         continue
                     if (dev_eui, key) not in known_decoded:
                         known_decoded.add((dev_eui, key))
                         new_entities.append(
-                            ChirpStackDecodedPayloadSensor(coord, dev_eui, key, val)
+                            ChirpStackDecodedPayloadSensor(
+                                coord,
+                                dev_eui,
+                                key,
+                                val,
+                                unit_override=overrides.get(key.lower()),
+                            )
                         )
 
             # Phase 4: Gateway sensors
@@ -485,8 +519,95 @@ class ChirpStackFrameCounterSensor(ChirpStackDeviceEntity, SensorEntity):
         return tel.f_cnt if tel else None
 
 
+class ChirpStackDataRateSensor(ChirpStackDeviceEntity, SensorEntity):
+    """Diagnostic LoRaWAN Data Rate (DR) sensor from last uplink."""
+
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_translation_key = "data_rate"
+
+    def __init__(
+        self,
+        coordinator: ChirpStackTenantCoordinator,
+        dev_eui: str,
+    ) -> None:
+        super().__init__(coordinator, dev_eui)
+        entry_id = coordinator.config_entry.entry_id
+        self._attr_unique_id = f"{entry_id}_{dev_eui}_dr"
+
+    @property
+    def native_value(self) -> int | None:
+        """Return LoRaWAN Data Rate index."""
+        tel = self.telemetry
+        return tel.dr if tel else None
+
+
+class ChirpStackFrequencySensor(ChirpStackDeviceEntity, SensorEntity):
+    """Diagnostic uplink radio frequency sensor in MHz."""
+
+    _attr_device_class = SensorDeviceClass.FREQUENCY
+    _attr_native_unit_of_measurement = UnitOfFrequency.MEGAHERTZ
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_translation_key = "frequency"
+
+    def __init__(
+        self,
+        coordinator: ChirpStackTenantCoordinator,
+        dev_eui: str,
+    ) -> None:
+        super().__init__(coordinator, dev_eui)
+        entry_id = coordinator.config_entry.entry_id
+        self._attr_unique_id = f"{entry_id}_{dev_eui}_frequency"
+
+    @property
+    def native_value(self) -> float | None:
+        """Return last uplink frequency in MHz."""
+        tel = self.telemetry
+        if tel is None or tel.frequency is None:
+            return None
+        return round(tel.frequency / 1_000_000.0, 3)
+
+
+class ChirpStackPacketLossSensor(ChirpStackDeviceEntity, SensorEntity):
+    """Diagnostic estimated packet loss percentage derived from fCnt gaps."""
+
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_translation_key = "packet_loss"
+
+    def __init__(
+        self,
+        coordinator: ChirpStackTenantCoordinator,
+        dev_eui: str,
+    ) -> None:
+        super().__init__(coordinator, dev_eui)
+        entry_id = coordinator.config_entry.entry_id
+        self._attr_unique_id = f"{entry_id}_{dev_eui}_packet_loss"
+
+    @property
+    def native_value(self) -> float | None:
+        """Return percentage of missed frames since last counter reset."""
+        tel = self.telemetry
+        if tel is None or tel.total_frames <= 0:
+            return None
+        return round((tel.missed_frames / tel.total_frames) * 100.0, 1)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Expose raw missed and total frame counts."""
+        tel = self.telemetry
+        if tel is None:
+            return {}
+        return {
+            "missed_frames": tel.missed_frames,
+            "total_frames": tel.total_frames,
+        }
+
+
 class ChirpStackDecodedPayloadSensor(ChirpStackDeviceEntity, SensorEntity):
-    """Dynamic sensor created from decoded JSON `object` uplink fields (Phase 2)."""
+    """Dynamic sensor created from decoded JSON `object` uplink fields."""
 
     def __init__(
         self,
@@ -494,6 +615,8 @@ class ChirpStackDecodedPayloadSensor(ChirpStackDeviceEntity, SensorEntity):
         dev_eui: str,
         payload_key: str,
         sample_value: Any,
+        *,
+        unit_override: str | None = None,
     ) -> None:
         super().__init__(coordinator, dev_eui)
         self._payload_key = payload_key
@@ -501,9 +624,18 @@ class ChirpStackDecodedPayloadSensor(ChirpStackDeviceEntity, SensorEntity):
         self._attr_unique_id = f"{entry_id}_{dev_eui}_payload_{payload_key}"
         self._attr_name = payload_key.replace("_", " ").strip().title()
         dev_class, unit, state_class = _infer_sensor_metadata(payload_key, sample_value)
-        self._attr_device_class = dev_class
-        self._attr_native_unit_of_measurement = unit
-        self._attr_state_class = state_class
+        if unit_override:
+            self._attr_device_class = None
+            self._attr_native_unit_of_measurement = unit_override
+            self._attr_state_class = (
+                SensorStateClass.MEASUREMENT
+                if isinstance(sample_value, (int, float))
+                else None
+            )
+        else:
+            self._attr_device_class = dev_class
+            self._attr_native_unit_of_measurement = unit
+            self._attr_state_class = state_class
         if _is_diagnostic_payload_key(payload_key):
             self._attr_entity_category = EntityCategory.DIAGNOSTIC
 

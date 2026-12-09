@@ -1,0 +1,36 @@
+blueprint:
+  name: ChirpStack — LoRaWAN Device Offline Alert
+  description: Send a notification when a ChirpStack LoRaWAN device disconnects (Connectivity turns off) for a specified duration.
+  domain: automation
+  source_url: https://github.com/narioinc/ha-chirpstack/blob/main/blueprints/automation/chirpstack/device_offline_alert.yaml
+  input:
+    connectivity_sensor:
+      name: Device Connectivity Binary Sensor
+      description: Select the ChirpStack device's Connectivity binary_sensor.
+      selector:
+        entity:
+          domain: binary_sensor
+          device_class: connectivity
+          integration: chirpstack
+    offline_for:
+      name: Offline Duration
+      description: How long the device must remain offline before alerting.
+      default:
+        minutes: 10
+      selector:
+        duration:
+    notify_action:
+      name: Notification Action
+      description: Action(s) to run when the device goes offline.
+      selector:
+        action:
+
+trigger:
+  - platform: state
+    entity_id: !input connectivity_sensor
+    to: "off"
+    for: !input offline_for
+
+action: !input notify_action
+
+mode: single

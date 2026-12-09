@@ -121,13 +121,19 @@
           "offline_multiplier": "Uplink interval multiplier for offline detection",
           "offline_fallback_hours": "Fallback offline timeout when uplink interval is unset (hours)",
           "enable_mqtt": "Subscribe to real-time ChirpStack events via Home Assistant MQTT",
-          "mqtt_topic_prefix": "MQTT event topic pattern"
+          "mqtt_topic_prefix": "MQTT event topic pattern",
+          "ignored_payload_keys": "Ignored decoded payload keys (comma-separated)",
+          "payload_unit_overrides": "Custom payload unit overrides (e.g., soil_ec=µS/cm, adc=V)",
+          "downlink_presets": "Downlink preset buttons (e.g., Reboot:2:01ff, Buzz:3:02)"
         }
       }
     }
   },
   "entity": {
     "binary_sensor": {
+      "hub_connectivity": {
+        "name": "Server connectivity"
+      },
       "connectivity": {
         "name": "Connectivity"
       },
@@ -141,6 +147,11 @@
     "button": {
       "flush_queue": {
         "name": "Flush downlink queue"
+      }
+    },
+    "switch": {
+      "device_enabled": {
+        "name": "Enabled"
       }
     },
     "device_tracker": {
@@ -187,6 +198,15 @@
       },
       "frame_counter": {
         "name": "Frame counter"
+      },
+      "data_rate": {
+        "name": "Data rate"
+      },
+      "frequency": {
+        "name": "Frequency"
+      },
+      "packet_loss": {
+        "name": "Packet loss"
       },
       "best_gateway": {
         "name": "Best gateway"

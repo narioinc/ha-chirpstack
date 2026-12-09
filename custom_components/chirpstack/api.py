@@ -559,6 +559,83 @@ class ChirpStackClient:
 
     # --- Device Management ---
 
+    async def get_device_disabled(self, dev_eui: str, api_key: str) -> bool:
+        """Return True if a LoRaWAN device is disabled in ChirpStack."""
+        channel = await self._ensure_channel()
+        stub = chirpstack_api.DeviceServiceStub(channel)
+        metadata = _auth_metadata(api_key)
+
+        try:
+            resp = await stub.Get(
+                chirpstack_api.GetDeviceRequest(dev_eui=dev_eui),
+                metadata=metadata,
+                timeout=self._timeout,
+            )
+        except grpc.aio.AioRpcError as err:
+            raise _map_rpc_error(err) from err
+
+        return bool(resp.device.is_disabled)
+
+    async def configure_http_integration(
+        self,
+        application_id: str,
+        endpoint_url: str,
+        api_key: str,
+    ) -> str:
+        """Create or update a ChirpStack Application HTTP integration with endpoint_url.
+
+        Returns 'created', 'updated', or 'already_configured'.
+        """
+        channel = await self._ensure_channel()
+        stub = chirpstack_api.ApplicationServiceStub(channel)
+        metadata = _auth_metadata(api_key)
+        clean_url = endpoint_url.strip()
+
+        try:
+            get_resp = await stub.GetHttpIntegration(
+                chirpstack_api.GetHttpIntegrationRequest(application_id=application_id),
+                metadata=metadata,
+                timeout=self._timeout,
+            )
+        except grpc.aio.AioRpcError as err:
+            if err.code() != grpc.StatusCode.NOT_FOUND:
+                raise _map_rpc_error(err) from err
+
+            integration = chirpstack_api.HttpIntegration(
+                application_id=application_id,
+                encoding=chirpstack_api.Encoding.JSON,
+                event_endpoint_url=clean_url,
+            )
+            try:
+                await stub.CreateHttpIntegration(
+                    chirpstack_api.CreateHttpIntegrationRequest(integration=integration),
+                    metadata=metadata,
+                    timeout=self._timeout,
+                )
+            except grpc.aio.AioRpcError as create_err:
+                raise _map_rpc_error(create_err) from create_err
+            return "created"
+
+        integration = get_resp.integration
+        existing_urls = [
+            u.strip() for u in integration.event_endpoint_url.split(",") if u.strip()
+        ]
+        if clean_url in existing_urls:
+            return "already_configured"
+
+        existing_urls.append(clean_url)
+        integration.event_endpoint_url = ",".join(existing_urls)
+        integration.encoding = chirpstack_api.Encoding.JSON
+        try:
+            await stub.UpdateHttpIntegration(
+                chirpstack_api.UpdateHttpIntegrationRequest(integration=integration),
+                metadata=metadata,
+                timeout=self._timeout,
+            )
+        except grpc.aio.AioRpcError as update_err:
+            raise _map_rpc_error(update_err) from update_err
+        return "updated"
+
     async def set_device_disabled(
         self, dev_eui: str, is_disabled: bool, api_key: str
     ) -> None:

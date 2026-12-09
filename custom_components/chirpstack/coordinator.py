@@ -356,6 +356,7 @@ class ChirpStackTenantCoordinator(DataUpdateCoordinator[TenantSnapshot]):
             profile_ids: set[str] = set()
             multicast_groups: dict[str, MulticastGroupInfo] = {}
             pending_downlinks: dict[str, int] = {}
+            disabled_devices: dict[str, bool] = {}
 
             for app in apps_list:
                 app_devices = await self.client.list_devices(app, tenant.name, api_key)
@@ -366,6 +367,10 @@ class ChirpStackTenantCoordinator(DataUpdateCoordinator[TenantSnapshot]):
                     with contextlib.suppress(ChirpStackError):
                         queue_items = await self.client.get_queue(dev.dev_eui, api_key)
                         pending_downlinks[dev.dev_eui] = len(queue_items)
+                    with contextlib.suppress(ChirpStackError):
+                        disabled_devices[dev.dev_eui] = (
+                            await self.client.get_device_disabled(dev.dev_eui, api_key)
+                        )
 
                 with contextlib.suppress(ChirpStackError):
                     app_mc = await self.client.list_multicast_groups(
@@ -439,6 +444,7 @@ class ChirpStackTenantCoordinator(DataUpdateCoordinator[TenantSnapshot]):
             gateways=gateways,
             multicast_groups=multicast_groups,
             pending_downlinks=pending_downlinks,
+            disabled_devices=disabled_devices,
             profiles=profiles,
             telemetry=dict(self._telemetry_cache),
         )
