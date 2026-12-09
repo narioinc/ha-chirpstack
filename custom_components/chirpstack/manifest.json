@@ -1,13 +1,18 @@
 {
   "domain": "chirpstack",
   "name": "ChirpStack",
-  "codeowners": ["@narioinc"],
+  "codeowners": [
+    "@narioinc"
+  ],
   "config_flow": true,
   "dependencies": [],
   "documentation": "https://github.com/narioinc/ha-chirpstack",
   "integration_type": "hub",
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/narioinc/ha-chirpstack/issues",
-  "requirements": ["chirpstack-api>=4.0.0,<5.0.0", "grpcio>=1.60.0"],
-  "version": "0.1.0"
+  "requirements": [
+    "chirpstack-api>=4.0.0,<5.0.0",
+    "grpcio>=1.60.0"
+  ],
+  "version": "0.1.1"
 }
