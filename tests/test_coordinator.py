@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
@@ -101,11 +102,9 @@ async def test_dynamic_device_addition_and_removal(
     current_devices = [
         d for d in current_devices if d.dev_eui != "1112131415161718"
     ]
-    current_devices[-1] = DeviceInfo(
-        **{
-            **new_dev.__dict__,
-            "last_seen_at": datetime.now(UTC) - timedelta(seconds=30),
-        }
+    current_devices[-1] = replace(
+        new_dev,
+        last_seen_at=datetime.now(UTC) - timedelta(seconds=30),
     )
     await coordinator.async_refresh()
     await hass.async_block_till_done()
