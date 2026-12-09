@@ -186,7 +186,10 @@ async def test_payload_filtering_unit_overrides_and_downlink_presets(
     ec_id = ent_reg.async_get_entity_id(
         "sensor", DOMAIN, f"{entry.entry_id}_0102030405060708_payload_soil_ec"
     )
-    assert ec_id and hass.states.get(ec_id).attributes["unit_of_measurement"] == "µS/cm"
+    assert ec_id and hass.states.get(ec_id).attributes["unit_of_measurement"] in (
+        "µS/cm",
+        "μS/cm",
+    )
 
     # Press custom downlink preset button
     preset_btn_id = ent_reg.async_get_entity_id(
