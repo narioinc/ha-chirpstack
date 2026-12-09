@@ -115,11 +115,13 @@
     "step": {
       "init": {
         "title": "ChirpStack Hub Options",
-        "description": "Configure polling frequency and offline detection thresholds.",
+        "description": "Configure polling, offline detection, and real-time telemetry. For ChirpStack HTTP Integration, point your endpoint to: {webhook_path}",
         "data": {
           "scan_interval": "Polling interval (seconds)",
           "offline_multiplier": "Uplink interval multiplier for offline detection",
-          "offline_fallback_hours": "Fallback offline timeout when uplink interval is unset (hours)"
+          "offline_fallback_hours": "Fallback offline timeout when uplink interval is unset (hours)",
+          "enable_mqtt": "Subscribe to real-time ChirpStack events via Home Assistant MQTT",
+          "mqtt_topic_prefix": "MQTT event topic pattern"
         }
       }
     }
@@ -131,6 +133,22 @@
       },
       "external_power": {
         "name": "External power"
+      },
+      "gateway_connectivity": {
+        "name": "Connectivity"
+      }
+    },
+    "button": {
+      "flush_queue": {
+        "name": "Flush downlink queue"
+      }
+    },
+    "device_tracker": {
+      "location": {
+        "name": "Location"
+      },
+      "gateway_location": {
+        "name": "Location"
       }
     },
     "sensor": {
@@ -143,6 +161,15 @@
       "link_margin": {
         "name": "Link margin"
       },
+      "rssi": {
+        "name": "RSSI"
+      },
+      "snr": {
+        "name": "SNR"
+      },
+      "frame_counter": {
+        "name": "Frame counter"
+      },
       "app_devices": {
         "name": "Devices"
       },
@@ -151,6 +178,12 @@
       },
       "tenant_devices": {
         "name": "Devices"
+      },
+      "tenant_gateways": {
+        "name": "Gateways"
+      },
+      "gateway_last_seen": {
+        "name": "Last seen"
       }
     }
   },

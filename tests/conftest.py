@@ -12,6 +12,7 @@ from custom_components.chirpstack.models import (
     ApplicationInfo,
     DeviceInfo,
     DeviceProfileInfo,
+    GatewayInfo,
     TenantInfo,
 )
 
@@ -127,11 +128,41 @@ def sample_profile() -> DeviceProfileInfo:
 
 
 @pytest.fixture
+def sample_gateways() -> list[GatewayInfo]:
+    """Return online and offline sample ChirpStack gateways."""
+    now = datetime.now(UTC)
+    return [
+        GatewayInfo(
+            gateway_id="aabbccddeeff0011",
+            tenant_id="525493f7-9928-43cf-9725-ed71992d4531",
+            tenant_name="Primary Tenant",
+            name="Roof Gateway",
+            description="RAK7289",
+            state="ONLINE",
+            last_seen_at=now - timedelta(seconds=15),
+            latitude=12.9716,
+            longitude=77.5946,
+            altitude=920.0,
+        ),
+        GatewayInfo(
+            gateway_id="1100ffeeddccbbaa",
+            tenant_id="525493f7-9928-43cf-9725-ed71992d4531",
+            tenant_name="Primary Tenant",
+            name="Backup Gateway",
+            description="Offline unit",
+            state="OFFLINE",
+            last_seen_at=now - timedelta(hours=5),
+        ),
+    ]
+
+
+@pytest.fixture
 def mock_chirpstack_client(
     sample_tenants: list[TenantInfo],
     sample_applications: list[ApplicationInfo],
     sample_devices: list[DeviceInfo],
     sample_profile: DeviceProfileInfo,
+    sample_gateways: list[GatewayInfo],
 ) -> Generator[MagicMock]:
     """Patch ChirpStackClient across integration modules."""
     client = MagicMock()
@@ -147,7 +178,11 @@ def mock_chirpstack_client(
             d for d in sample_devices if d.application_id == app.application_id
         ]
     )
+    client.list_gateways = AsyncMock(return_value=sample_gateways)
     client.get_device_profile = AsyncMock(return_value=sample_profile)
+    client.enqueue_downlink = AsyncMock(return_value="queue-item-123")
+    client.flush_queue = AsyncMock(return_value=None)
+    client.get_queue = AsyncMock(return_value=[])
     client.async_close = AsyncMock()
 
     with (

@@ -40,8 +40,10 @@ from .const import (
     AUTH_MODE_TENANT,
     CONF_API_KEY,
     CONF_AUTH_MODE,
+    CONF_ENABLE_MQTT,
     CONF_HOST,
     CONF_HUB_NAME,
+    CONF_MQTT_TOPIC_PREFIX,
     CONF_OFFLINE_FALLBACK_HOURS,
     CONF_OFFLINE_MULTIPLIER,
     CONF_PORT,
@@ -51,6 +53,9 @@ from .const import (
     CONF_TENANTS,
     CONF_USE_TLS,
     CONF_VERIFY_SSL,
+    CONF_WEBHOOK_ID,
+    DEFAULT_ENABLE_MQTT,
+    DEFAULT_MQTT_TOPIC_PREFIX,
     DEFAULT_OFFLINE_FALLBACK_HOURS,
     DEFAULT_OFFLINE_MULTIPLIER,
     DEFAULT_PORT,
@@ -677,16 +682,17 @@ class TenantSubentryFlow(ConfigSubentryFlow):
 
 
 class ChirpStackOptionsFlow(OptionsFlow):
-    """Handle hub-level options for ChirpStack (polling & offline thresholds)."""
+    """Handle hub-level options for ChirpStack (polling, offline, MQTT/Webhook)."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Configure polling interval and offline detection thresholds."""
+        """Configure polling interval, offline thresholds, and real-time MQTT telemetry."""
         if user_input is not None:
             return self.async_create_entry(data=user_input)
 
         opts = self.config_entry.options
+        webhook_id = self.config_entry.data.get(CONF_WEBHOOK_ID, "<not-initialized>")
         schema = vol.Schema(
             {
                 vol.Required(
@@ -728,6 +734,22 @@ class ChirpStackOptionsFlow(OptionsFlow):
                         mode=NumberSelectorMode.BOX,
                     )
                 ),
+                vol.Required(
+                    CONF_ENABLE_MQTT,
+                    default=opts.get(CONF_ENABLE_MQTT, DEFAULT_ENABLE_MQTT),
+                ): bool,
+                vol.Optional(
+                    CONF_MQTT_TOPIC_PREFIX,
+                    default=opts.get(
+                        CONF_MQTT_TOPIC_PREFIX, DEFAULT_MQTT_TOPIC_PREFIX
+                    ),
+                ): TextSelector(TextSelectorConfig(type=TextSelectorType.TEXT)),
             }
         )
-        return self.async_show_form(step_id="init", data_schema=schema)
+        return self.async_show_form(
+            step_id="init",
+            data_schema=schema,
+            description_placeholders={
+                "webhook_path": f"/api/webhook/{webhook_id}",
+            },
+        )

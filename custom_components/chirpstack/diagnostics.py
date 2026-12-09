@@ -8,10 +8,10 @@ from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_API_KEY
+from .const import CONF_API_KEY, CONF_WEBHOOK_ID
 from .models import HubRuntimeData
 
-TO_REDACT = {CONF_API_KEY}
+TO_REDACT = {CONF_API_KEY, CONF_WEBHOOK_ID}
 
 
 async def async_get_config_entry_diagnostics(
@@ -30,6 +30,7 @@ async def async_get_config_entry_diagnostics(
             "last_update_success": coordinator.last_update_success,
             "applications_count": len(snap.applications) if snap else 0,
             "devices_count": len(snap.devices) if snap else 0,
+            "gateways_count": len(snap.gateways) if snap else 0,
             "devices": [
                 {
                     "dev_eui": dev.dev_eui,
@@ -43,8 +44,22 @@ async def async_get_config_entry_diagnostics(
                     "battery_level": dev.battery_level,
                     "margin": dev.margin,
                     "external_power_source": dev.external_power_source,
+                    "decoded_keys": list(snap.telemetry[dev.dev_eui].decoded_values.keys())
+                    if snap and dev.dev_eui in snap.telemetry
+                    else [],
                 }
                 for dev in (snap.devices.values() if snap else [])
+            ],
+            "gateways": [
+                {
+                    "gateway_id": gw.gateway_id,
+                    "name": gw.name,
+                    "state": gw.state,
+                    "last_seen_at": gw.last_seen_at.isoformat()
+                    if gw.last_seen_at
+                    else None,
+                }
+                for gw in (snap.gateways.values() if snap else [])
             ],
         }
 

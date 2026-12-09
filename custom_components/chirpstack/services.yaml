@@ -1,0 +1,78 @@
+enqueue_downlink:
+  name: Enqueue downlink
+  description: Enqueue a LoRaWAN downlink frame to a ChirpStack device.
+  fields:
+    device_id:
+      name: Device
+      description: Home Assistant device to send the downlink to (alternative to DevEUI).
+      selector:
+        device:
+          integration: chirpstack
+    dev_eui:
+      name: DevEUI
+      description: LoRaWAN DevEUI (16 hex characters) if not selecting a Home Assistant device.
+      example: "0102030405060708"
+      selector:
+        text:
+    f_port:
+      name: FPort
+      description: LoRaWAN application port (1–223).
+      required: true
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 223
+          mode: box
+    confirmed:
+      name: Confirmed
+      description: Request a LoRaWAN confirmed downlink acknowledgment from the device.
+      default: false
+      selector:
+        boolean:
+    payload_hex:
+      name: Payload (Hex)
+      description: Raw downlink bytes encoded as hex (provide one of hex, base64, or json_object).
+      example: "0100ff"
+      selector:
+        text:
+    payload_base64:
+      name: Payload (Base64)
+      description: Raw downlink bytes encoded as Base64.
+      example: "AQD/"
+      selector:
+        text:
+    json_object:
+      name: JSON Object
+      description: Decoded JSON object to be encoded by the ChirpStack device profile codec.
+      example:
+        relay: true
+      selector:
+        object:
+    entry_id:
+      name: Hub Entry ID
+      description: Optional ChirpStack hub config entry ID when the same DevEUI exists on multiple hubs.
+      selector:
+        text:
+
+flush_queue:
+  name: Flush downlink queue
+  description: Remove all pending downlink frames for a ChirpStack LoRaWAN device.
+  fields:
+    device_id:
+      name: Device
+      description: Home Assistant device whose downlink queue should be cleared.
+      selector:
+        device:
+          integration: chirpstack
+    dev_eui:
+      name: DevEUI
+      description: LoRaWAN DevEUI (16 hex characters) if not selecting a Home Assistant device.
+      example: "0102030405060708"
+      selector:
+        text:
+    entry_id:
+      name: Hub Entry ID
+      description: Optional ChirpStack hub config entry ID.
+      selector:
+        text:

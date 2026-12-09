@@ -1,11 +1,16 @@
 {
   "domain": "chirpstack",
   "name": "ChirpStack",
+  "after_dependencies": [
+    "mqtt"
+  ],
   "codeowners": [
     "@narioinc"
   ],
   "config_flow": true,
-  "dependencies": [],
+  "dependencies": [
+    "webhook"
+  ],
   "documentation": "https://github.com/narioinc/ha-chirpstack",
   "integration_type": "hub",
   "iot_class": "local_polling",

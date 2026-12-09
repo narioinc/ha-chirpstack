@@ -15,6 +15,7 @@ const sidebars: SidebarsConfig = {
       ],
     },
     'entities-and-devices',
+    'realtime-and-downlinks',
     'troubleshooting',
     'roadmap',
   ],

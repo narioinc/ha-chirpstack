@@ -10,22 +10,21 @@ A full-featured **ChirpStack v4** LoRaWAN integration for Home Assistant.
 
 ---
 
-## Features (Phase 1)
+## Features (Phases 1 – 4 Complete)
 
 - **Global API Key & Tenant API Key Support**
-  - Authenticate with a **Global API Key** to automatically discover all tenants on your ChirpStack v4 server and select which ones to add.
-  - Or authenticate with a **Tenant UUID + Tenant-scoped API Key** for least-privilege access.
-- **Multi-Tenant Inside One Hub**
-  - Powered by Home Assistant's native **Config Subentries** (`2025.2+`).
-  - Add additional tenants from the same ChirpStack server directly inside the **same ChirpStack Hub**—whether your hub uses a Global API Key or individual Tenant API Keys.
-- **Multi-Hub Support**
-  - Connect multiple independent ChirpStack v4 servers (e.g., home, office, staging, lab), each as its own hub with isolated device identifiers.
+  - Authenticate with a **Global API Key** to automatically discover all tenants on your ChirpStack v4 server, or use a **Tenant UUID + Tenant-scoped API Key**.
+- **Multi-Tenant Inside One Hub & Multi-Hub Support**
+  - Powered by Home Assistant's native **Config Subentries** (`2025.2+`). Add multiple tenants inside the same ChirpStack Hub, and add multiple independent ChirpStack servers as separate hubs.
 - **All Devices Pop Up — Online, Offline, or Never Seen**
-  - Automatically discovers every application and every registered LoRaWAN device under each configured tenant using paginated async gRPC (`grpc.aio`).
-  - Devices that are offline or have never transmitted still appear immediately with `Connectivity = Disconnected (off)` instead of disappearing or going `unavailable`.
-- **Clean Device Registry Topology**
-  - `ChirpStack Server Hub → Tenant → Application → LoRaWAN Device` linked via `via_device`.
-  - Dynamic synchronization: new devices appear automatically on poll; renamed, moved, and deleted devices stay in sync.
+  - Paginated async gRPC (`grpc.aio`) discovery with `Hub → Tenant → Application → LoRaWAN Device` topology. Offline and never-seen devices stay visible with `Connectivity = Disconnected (off)`.
+- **Real-Time Telemetry & Decoded Payloads (Phase 2)**
+  - Built-in **HTTP Webhook** receiver and optional **Home Assistant MQTT** subscription.
+  - Instant **RSSI**, **SNR**, and **Frame Counter** updates, dynamic `sensor` / `binary_sensor` creation from decoded JSON `object` payloads, GPS `device_tracker` entities, and Home Assistant events (`chirpstack_uplink`, `chirpstack_join`, `chirpstack_status`, `chirpstack_event`).
+- **Downlink & Device Control (Phase 3)**
+  - Services `chirpstack.enqueue_downlink` (hex, Base64, or JSON object) and `chirpstack.flush_queue`, plus per-device **Flush downlink queue** button entities.
+- **LoRaWAN Gateways & Network Health (Phase 4)**
+  - Automatic gateway discovery under each tenant with **Connectivity**, **Last seen**, **Location (`device_tracker`)**, and tenant **Gateways** summary sensors.
 - **Home Assistant Marketplace (`2026.11+`) & HACS (`2025.2`–`2026.10`) Compatible**
 
 ---

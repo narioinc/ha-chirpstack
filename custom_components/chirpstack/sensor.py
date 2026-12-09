@@ -11,7 +11,21 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import PERCENTAGE, SIGNAL_STRENGTH_DECIBELS, EntityCategory
+from homeassistant.const import (
+    CONCENTRATION_PARTS_PER_MILLION,
+    LIGHT_LUX,
+    PERCENTAGE,
+    SIGNAL_STRENGTH_DECIBELS,
+    SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
+    EntityCategory,
+    UnitOfElectricCurrent,
+    UnitOfElectricPotential,
+    UnitOfEnergy,
+    UnitOfLength,
+    UnitOfPower,
+    UnitOfPressure,
+    UnitOfTemperature,
+)
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -19,9 +33,46 @@ from .coordinator import ChirpStackTenantCoordinator
 from .entity import (
     ChirpStackApplicationEntity,
     ChirpStackDeviceEntity,
+    ChirpStackGatewayEntity,
     ChirpStackTenantEntity,
 )
 from .models import HubRuntimeData
+
+_SENSOR_HINTS: tuple[
+    tuple[tuple[str, ...], SensorDeviceClass | None, str | None], ...
+] = (
+    (("temperature", "temp"), SensorDeviceClass.TEMPERATURE, UnitOfTemperature.CELSIUS),
+    (("humidity", "hum", "rh"), SensorDeviceClass.HUMIDITY, PERCENTAGE),
+    (("pressure", "barometer"), SensorDeviceClass.PRESSURE, UnitOfPressure.HPA),
+    (("voltage", "vdd", "vbat", "volt"), SensorDeviceClass.VOLTAGE, UnitOfElectricPotential.VOLT),
+    (("current", "amp"), SensorDeviceClass.CURRENT, UnitOfElectricCurrent.AMPERE),
+    (("power", "watt"), SensorDeviceClass.POWER, UnitOfPower.WATT),
+    (("energy", "kwh"), SensorDeviceClass.ENERGY, UnitOfEnergy.KILO_WATT_HOUR),
+    (("co2",), SensorDeviceClass.CO2, CONCENTRATION_PARTS_PER_MILLION),
+    (("illuminance", "lux", "light"), SensorDeviceClass.ILLUMINANCE, LIGHT_LUX),
+    (("battery", "batt"), SensorDeviceClass.BATTERY, PERCENTAGE),
+    (("distance", "level", "depth"), SensorDeviceClass.DISTANCE, UnitOfLength.METERS),
+)
+
+
+def _infer_sensor_metadata(
+    key: str, sample_value: Any
+) -> tuple[SensorDeviceClass | None, str | None, SensorStateClass | None]:
+    """Infer device_class, unit, and state_class from a decoded payload key."""
+    if not isinstance(sample_value, (int, float)):
+        return None, None, None
+
+    lower = key.lower()
+    for keywords, dev_class, unit in _SENSOR_HINTS:
+        if any(word in lower for word in keywords):
+            state_class = (
+                SensorStateClass.TOTAL_INCREASING
+                if dev_class == SensorDeviceClass.ENERGY
+                else SensorStateClass.MEASUREMENT
+            )
+            return dev_class, unit, state_class
+
+    return None, None, SensorStateClass.MEASUREMENT
 
 
 async def async_setup_entry(
@@ -38,12 +89,15 @@ async def async_setup_entry(
             [
                 ChirpStackTenantApplicationsCountSensor(coordinator),
                 ChirpStackTenantDevicesCountSensor(coordinator),
+                ChirpStackTenantGatewaysCountSensor(coordinator),
             ],
             config_subentry_id=subentry_id,
         )
 
         known_app_ids: set[str] = set()
         known_dev_euis: set[str] = set()
+        known_gw_ids: set[str] = set()
+        known_decoded_keys: set[tuple[str, str]] = set()
 
         @callback
         def _async_sync_entities(
@@ -51,6 +105,8 @@ async def async_setup_entry(
             sub_id: str = subentry_id,
             known_apps: set[str] = known_app_ids,
             known_devs: set[str] = known_dev_euis,
+            known_gws: set[str] = known_gw_ids,
+            known_decoded: set[tuple[str, str]] = known_decoded_keys,
         ) -> None:
             if not coord.data:
                 return
@@ -69,6 +125,30 @@ async def async_setup_entry(
                 new_entities.append(ChirpStackLastSeenSensor(coord, dev_eui))
                 new_entities.append(ChirpStackBatterySensor(coord, dev_eui))
                 new_entities.append(ChirpStackLinkMarginSensor(coord, dev_eui))
+                # Phase 2: RF uplink diagnostic sensors
+                new_entities.append(ChirpStackRssiSensor(coord, dev_eui))
+                new_entities.append(ChirpStackSnrSensor(coord, dev_eui))
+                new_entities.append(ChirpStackFrameCounterSensor(coord, dev_eui))
+
+            # Phase 2: Dynamic decoded payload sensors (numeric & string fields)
+            for dev_eui, tel in coord.data.telemetry.items():
+                if dev_eui not in coord.data.devices:
+                    continue
+                for key, val in tel.decoded_values.items():
+                    if isinstance(val, bool):
+                        continue
+                    if (dev_eui, key) not in known_decoded:
+                        known_decoded.add((dev_eui, key))
+                        new_entities.append(
+                            ChirpStackDecodedPayloadSensor(coord, dev_eui, key, val)
+                        )
+
+            # Phase 4: Gateway sensors
+            for gw_id in coord.data.gateways:
+                if gw_id in known_gws:
+                    continue
+                known_gws.add(gw_id)
+                new_entities.append(ChirpStackGatewayLastSeenSensor(coord, gw_id))
 
             if new_entities:
                 async_add_entities(new_entities, config_subentry_id=sub_id)
@@ -124,6 +204,40 @@ class ChirpStackTenantDevicesCountSensor(ChirpStackTenantEntity, SensorEntity):
         devices = self.coordinator.data.devices.values()
         online = sum(1 for dev in devices if self.coordinator.is_device_online(dev))
         total = len(self.coordinator.data.devices)
+        return {
+            "tenant_id": self.coordinator.tenant_id,
+            "online_count": online,
+            "offline_count": total - online,
+        }
+
+
+class ChirpStackTenantGatewaysCountSensor(ChirpStackTenantEntity, SensorEntity):
+    """Diagnostic sensor showing total, online, and offline gateways in a tenant."""
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_translation_key = "tenant_gateways"
+
+    def __init__(self, coordinator: ChirpStackTenantCoordinator) -> None:
+        super().__init__(coordinator)
+        entry_id = coordinator.config_entry.entry_id
+        self._attr_unique_id = f"{entry_id}_{coordinator.tenant_id}_gateways_count"
+
+    @property
+    def native_value(self) -> int | None:
+        """Return total number of gateways in this tenant."""
+        if not self.coordinator.data:
+            return None
+        return len(self.coordinator.data.gateways)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return online and offline gateway counts."""
+        if not self.coordinator.data:
+            return {}
+        gateways = self.coordinator.data.gateways.values()
+        online = sum(1 for gw in gateways if self.coordinator.is_gateway_online(gw))
+        total = len(self.coordinator.data.gateways)
         return {
             "tenant_id": self.coordinator.tenant_id,
             "online_count": online,
@@ -250,3 +364,133 @@ class ChirpStackLinkMarginSensor(ChirpStackDeviceEntity, SensorEntity):
         if dev is None or not dev.has_device_status:
             return None
         return dev.margin
+
+
+class ChirpStackRssiSensor(ChirpStackDeviceEntity, SensorEntity):
+    """Diagnostic RSSI sensor populated from real-time uplinks (Phase 2)."""
+
+    _attr_device_class = SensorDeviceClass.SIGNAL_STRENGTH
+    _attr_native_unit_of_measurement = SIGNAL_STRENGTH_DECIBELS_MILLIWATT
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_translation_key = "rssi"
+
+    def __init__(
+        self,
+        coordinator: ChirpStackTenantCoordinator,
+        dev_eui: str,
+    ) -> None:
+        super().__init__(coordinator, dev_eui)
+        entry_id = coordinator.config_entry.entry_id
+        self._attr_unique_id = f"{entry_id}_{dev_eui}_rssi"
+
+    @property
+    def native_value(self) -> float | None:
+        """Return best gateway RSSI from last uplink."""
+        tel = self.telemetry
+        return tel.rssi if tel else None
+
+
+class ChirpStackSnrSensor(ChirpStackDeviceEntity, SensorEntity):
+    """Diagnostic LoRa SNR sensor populated from real-time uplinks (Phase 2)."""
+
+    _attr_device_class = SensorDeviceClass.SIGNAL_STRENGTH
+    _attr_native_unit_of_measurement = SIGNAL_STRENGTH_DECIBELS
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_translation_key = "snr"
+
+    def __init__(
+        self,
+        coordinator: ChirpStackTenantCoordinator,
+        dev_eui: str,
+    ) -> None:
+        super().__init__(coordinator, dev_eui)
+        entry_id = coordinator.config_entry.entry_id
+        self._attr_unique_id = f"{entry_id}_{dev_eui}_snr"
+
+    @property
+    def native_value(self) -> float | None:
+        """Return best gateway SNR from last uplink."""
+        tel = self.telemetry
+        return tel.snr if tel else None
+
+
+class ChirpStackFrameCounterSensor(ChirpStackDeviceEntity, SensorEntity):
+    """Diagnostic uplink frame counter (fCnt) sensor (Phase 2)."""
+
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_translation_key = "frame_counter"
+
+    def __init__(
+        self,
+        coordinator: ChirpStackTenantCoordinator,
+        dev_eui: str,
+    ) -> None:
+        super().__init__(coordinator, dev_eui)
+        entry_id = coordinator.config_entry.entry_id
+        self._attr_unique_id = f"{entry_id}_{dev_eui}_f_cnt"
+
+    @property
+    def native_value(self) -> int | None:
+        """Return last uplink frame counter."""
+        tel = self.telemetry
+        return tel.f_cnt if tel else None
+
+
+class ChirpStackDecodedPayloadSensor(ChirpStackDeviceEntity, SensorEntity):
+    """Dynamic sensor created from decoded JSON `object` uplink fields (Phase 2)."""
+
+    def __init__(
+        self,
+        coordinator: ChirpStackTenantCoordinator,
+        dev_eui: str,
+        payload_key: str,
+        sample_value: Any,
+    ) -> None:
+        super().__init__(coordinator, dev_eui)
+        self._payload_key = payload_key
+        entry_id = coordinator.config_entry.entry_id
+        self._attr_unique_id = f"{entry_id}_{dev_eui}_payload_{payload_key}"
+        self._attr_name = payload_key.replace("_", " ").strip().title()
+        dev_class, unit, state_class = _infer_sensor_metadata(payload_key, sample_value)
+        self._attr_device_class = dev_class
+        self._attr_native_unit_of_measurement = unit
+        self._attr_state_class = state_class
+
+    @property
+    def native_value(self) -> int | float | str | None:
+        """Return the latest decoded value for this payload key."""
+        tel = self.telemetry
+        if tel is None:
+            return None
+        val = tel.decoded_values.get(self._payload_key)
+        if isinstance(val, bool):
+            return None
+        if isinstance(val, (int, float, str)):
+            return val
+        return None
+
+
+class ChirpStackGatewayLastSeenSensor(ChirpStackGatewayEntity, SensorEntity):
+    """Diagnostic timestamp sensor for when a ChirpStack gateway was last seen."""
+
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_translation_key = "gateway_last_seen"
+
+    def __init__(
+        self,
+        coordinator: ChirpStackTenantCoordinator,
+        gateway_id: str,
+    ) -> None:
+        super().__init__(coordinator, gateway_id)
+        entry_id = coordinator.config_entry.entry_id
+        self._attr_unique_id = f"{entry_id}_gw_{gateway_id}_last_seen"
+
+    @property
+    def native_value(self) -> datetime | None:
+        """Return the UTC timestamp when this gateway was last seen."""
+        gw = self.gateway
+        return gw.last_seen_at if gw else None

@@ -9,9 +9,23 @@ from typing import Any
 
 import grpc
 from chirpstack_api import api as chirpstack_api
+from google.protobuf import struct_pb2
 
 from .const import GRPC_TIMEOUT_SECONDS, PAGE_SIZE
-from .models import ApplicationInfo, DeviceInfo, DeviceProfileInfo, TenantInfo
+from .models import (
+    ApplicationInfo,
+    DeviceInfo,
+    DeviceProfileInfo,
+    GatewayInfo,
+    QueueItemInfo,
+    TenantInfo,
+)
+
+_GATEWAY_STATE_MAP: dict[int, str] = {
+    0: "NEVER_SEEN",
+    1: "OFFLINE",
+    2: "ONLINE",
+}
 
 
 class ChirpStackError(Exception):
@@ -307,3 +321,135 @@ class ChirpStackClient:
             name=dp.name or device_profile_id,
             uplink_interval=int(getattr(dp, "uplink_interval", 0) or 0),
         )
+
+    # --- Phase 3: Downlink Queue Control ---
+
+    async def enqueue_downlink(
+        self,
+        dev_eui: str,
+        f_port: int,
+        api_key: str,
+        *,
+        data: bytes = b"",
+        confirmed: bool = False,
+        json_object: dict[str, Any] | None = None,
+    ) -> str:
+        """Enqueue a downlink frame to a LoRaWAN device. Returns queue item ID."""
+        channel = await self._ensure_channel()
+        stub = chirpstack_api.DeviceServiceStub(channel)
+        metadata = _auth_metadata(api_key)
+
+        item_kwargs: dict[str, Any] = {
+            "dev_eui": dev_eui,
+            "f_port": f_port,
+            "confirmed": confirmed,
+        }
+        if json_object is not None:
+            proto_struct = struct_pb2.Struct()
+            proto_struct.update(json_object)
+            item_kwargs["object"] = proto_struct
+        else:
+            item_kwargs["data"] = data
+
+        req = chirpstack_api.EnqueueDeviceQueueItemRequest(
+            queue_item=chirpstack_api.DeviceQueueItem(**item_kwargs)
+        )
+        try:
+            resp = await stub.Enqueue(req, metadata=metadata, timeout=self._timeout)
+        except grpc.aio.AioRpcError as err:
+            raise _map_rpc_error(err) from err
+
+        return str(resp.id)
+
+    async def flush_queue(self, dev_eui: str, api_key: str) -> None:
+        """Flush all pending downlink queue items for a LoRaWAN device."""
+        channel = await self._ensure_channel()
+        stub = chirpstack_api.DeviceServiceStub(channel)
+        metadata = _auth_metadata(api_key)
+
+        req = chirpstack_api.FlushDeviceQueueRequest(dev_eui=dev_eui)
+        try:
+            await stub.FlushQueue(req, metadata=metadata, timeout=self._timeout)
+        except grpc.aio.AioRpcError as err:
+            raise _map_rpc_error(err) from err
+
+    async def get_queue(self, dev_eui: str, api_key: str) -> list[QueueItemInfo]:
+        """List pending downlink queue items for a LoRaWAN device."""
+        channel = await self._ensure_channel()
+        stub = chirpstack_api.DeviceServiceStub(channel)
+        metadata = _auth_metadata(api_key)
+
+        req = chirpstack_api.GetDeviceQueueItemsRequest(dev_eui=dev_eui)
+        try:
+            resp = await stub.GetQueue(req, metadata=metadata, timeout=self._timeout)
+        except grpc.aio.AioRpcError as err:
+            raise _map_rpc_error(err) from err
+
+        return [
+            QueueItemInfo(
+                item_id=item.id,
+                dev_eui=item.dev_eui or dev_eui,
+                f_port=int(item.f_port),
+                confirmed=bool(item.confirmed),
+                is_pending=bool(item.is_pending),
+                f_cnt_down=int(item.f_cnt_down),
+            )
+            for item in resp.result
+        ]
+
+    # --- Phase 4: Gateways ---
+
+    async def list_gateways(
+        self, tenant_id: str, tenant_name: str, api_key: str
+    ) -> list[GatewayInfo]:
+        """List all gateways belonging to a tenant."""
+        channel = await self._ensure_channel()
+        stub = chirpstack_api.GatewayServiceStub(channel)
+        metadata = _auth_metadata(api_key)
+
+        gateways: list[GatewayInfo] = []
+        offset = 0
+        while True:
+            req = chirpstack_api.ListGatewaysRequest(
+                limit=PAGE_SIZE,
+                offset=offset,
+                tenant_id=tenant_id,
+            )
+            try:
+                resp = await stub.List(req, metadata=metadata, timeout=self._timeout)
+            except grpc.aio.AioRpcError as err:
+                raise _map_rpc_error(err) from err
+
+            for item in resp.result:
+                lat: float | None = None
+                lon: float | None = None
+                alt: float | None = None
+                if item.HasField("location"):
+                    loc = item.location
+                    if loc.latitude != 0.0 or loc.longitude != 0.0:
+                        lat = float(loc.latitude)
+                        lon = float(loc.longitude)
+                        alt = float(loc.altitude) if loc.altitude else None
+
+                state_name = _GATEWAY_STATE_MAP.get(int(item.state), "NEVER_SEEN")
+                gateways.append(
+                    GatewayInfo(
+                        gateway_id=item.gateway_id,
+                        tenant_id=item.tenant_id or tenant_id,
+                        tenant_name=tenant_name,
+                        name=item.name or item.gateway_id,
+                        description=item.description,
+                        state=state_name,
+                        last_seen_at=_proto_timestamp_to_datetime(item, "last_seen_at"),
+                        latitude=lat,
+                        longitude=lon,
+                        altitude=alt,
+                        properties=dict(item.properties),
+                    )
+                )
+
+            offset += len(resp.result)
+            if not resp.result or offset >= resp.total_count:
+                break
+
+        return gateways

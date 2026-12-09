@@ -9,11 +9,12 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .coordinator import (
     ChirpStackTenantCoordinator,
     app_device_identifier,
+    gateway_device_identifier,
     hub_device_identifier,
     lorawan_device_identifier,
     tenant_device_identifier,
 )
-from .models import ApplicationInfo, DeviceInfo
+from .models import ApplicationInfo, DeviceInfo, DeviceTelemetry, GatewayInfo
 
 
 class ChirpStackTenantEntity(CoordinatorEntity[ChirpStackTenantCoordinator]):
@@ -89,7 +90,11 @@ class ChirpStackDeviceEntity(CoordinatorEntity[ChirpStackTenantCoordinator]):
             identifiers={lorawan_device_identifier(entry_id, dev_eui)},
             name=dev.name if dev else dev_eui,
             manufacturer="ChirpStack",
-            model=(dev.device_profile_name if dev and dev.device_profile_name else "LoRaWAN Device"),
+            model=(
+                dev.device_profile_name
+                if dev and dev.device_profile_name
+                else "LoRaWAN Device"
+            ),
             serial_number=dev_eui,
             via_device=(
                 app_device_identifier(entry_id, dev.application_id)
@@ -106,6 +111,49 @@ class ChirpStackDeviceEntity(CoordinatorEntity[ChirpStackTenantCoordinator]):
         return self.coordinator.data.devices.get(self._dev_eui)
 
     @property
+    def telemetry(self) -> DeviceTelemetry | None:
+        """Return the latest real-time telemetry for this DevEUI."""
+        if not self.coordinator.data:
+            return None
+        return self.coordinator.data.telemetry.get(self._dev_eui)
+
+    @property
     def available(self) -> bool:
         """Entity stays available even when the LoRaWAN device is offline."""
         return super().available and self.device is not None
+
+
+class ChirpStackGatewayEntity(CoordinatorEntity[ChirpStackTenantCoordinator]):
+    """Base entity attached to a ChirpStack LoRaWAN Gateway (Phase 4)."""
+
+    _attr_has_entity_name = True
+
+    def __init__(
+        self,
+        coordinator: ChirpStackTenantCoordinator,
+        gateway_id: str,
+    ) -> None:
+        super().__init__(coordinator)
+        self._gateway_id = gateway_id
+        entry_id = coordinator.config_entry.entry_id
+        gw = self.gateway
+        self._attr_device_info = HADeviceInfo(
+            identifiers={gateway_device_identifier(entry_id, gateway_id)},
+            name=gw.name if gw else gateway_id,
+            manufacturer="ChirpStack",
+            model="LoRaWAN Gateway",
+            serial_number=gateway_id,
+            via_device=tenant_device_identifier(entry_id, coordinator.tenant_id),
+        )
+
+    @property
+    def gateway(self) -> GatewayInfo | None:
+        """Return the latest GatewayInfo for this gateway ID."""
+        if not self.coordinator.data:
+            return None
+        return self.coordinator.data.gateways.get(self._gateway_id)
+
+    @property
+    def available(self) -> bool:
+        """Entity stays available even when the gateway is offline."""
+        return super().available and self.gateway is not None

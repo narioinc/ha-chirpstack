@@ -5,17 +5,17 @@ title: Roadmap
 
 # Roadmap
 
-This integration is being built in structured phases so each milestone is clean, well-tested, and backward compatible.
+All four planned core phases are now implemented:
 
-- **Phase 1 (Current)**:
+- **Phase 1 — Hub, Multi-Tenant & Full Device Discovery (Complete)**:
   - ChirpStack v4 async gRPC client with full pagination.
   - Global API Key and Tenant API Key authentication.
   - Multi-tenant management inside a single ChirpStack Hub (native Config Subentries) and Multi-Hub support.
-  - Complete device discovery (online, offline, and never-seen) with `Hub → Tenant → Application → Device` hierarchy and baseline connectivity/status entities.
-- **Phase 2 — Real-Time Telemetry & Decoded Payloads**:
-  - Subscribe to ChirpStack's MQTT integration (or HTTP webhook) per hub/tenant for real-time `up`, `join`, `status`, `ack`, `txack`, and `log` events.
-  - Automatically create sensors and `device_tracker` entities from decoded LoRaWAN payload JSON (`object`).
-- **Phase 3 — Downlink & Device Control**:
-  - Home Assistant services (`chirpstack.enqueue_downlink`, `chirpstack.flush_queue`), downlink control entities, and LoRaWAN automation events.
-- **Phase 4 — Gateways & Network Health**:
-  - Discover ChirpStack gateways per tenant (`GatewayService.List`) with online/offline status, last seen, location, and RX/TX packet counters.
+  - Complete device discovery (online, offline, and never-seen) with `Hub → Tenant → Application → Device` hierarchy.
+- **Phase 2 — Real-Time Telemetry & Decoded Payloads (Complete)**:
+  - Built-in HTTP Webhook receiver and optional Home Assistant MQTT subscription.
+  - Real-time RF diagnostics (**RSSI**, **SNR**, **Frame Counter**), dynamic decoded `object` sensors & binary sensors, GPS `device_tracker` entities, and HA event bus triggers (`chirpstack_uplink`, `chirpstack_join`, `chirpstack_status`, `chirpstack_event`).
+- **Phase 3 — Downlink & Device Control (Complete)**:
+  - `chirpstack.enqueue_downlink` (hex, Base64, or codec JSON `object`), `chirpstack.flush_queue`, and per-device **Flush downlink queue** button entities.
+- **Phase 4 — Gateways & Network Health (Complete)**:
+  - Automatic `GatewayService.List` discovery under each tenant with online/offline connectivity, last seen, gateway location `device_tracker`, and tenant gateway count summary sensors.

@@ -10,6 +10,8 @@ DOMAIN = "chirpstack"
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
+    Platform.BUTTON,
+    Platform.DEVICE_TRACKER,
     Platform.SENSOR,
 ]
 
@@ -27,6 +29,7 @@ CONF_API_KEY = "api_key"
 CONF_TENANT_ID = "tenant_id"
 CONF_TENANT_NAME = "tenant_name"
 CONF_TENANTS = "tenants"
+CONF_WEBHOOK_ID = "webhook_id"
 
 # Auth modes
 AUTH_MODE_GLOBAL = "global"
@@ -36,6 +39,8 @@ AUTH_MODE_TENANT = "tenant"
 CONF_SCAN_INTERVAL = "scan_interval"
 CONF_OFFLINE_MULTIPLIER = "offline_multiplier"
 CONF_OFFLINE_FALLBACK_HOURS = "offline_fallback_hours"
+CONF_ENABLE_MQTT = "enable_mqtt"
+CONF_MQTT_TOPIC_PREFIX = "mqtt_topic_prefix"
 
 # Defaults
 DEFAULT_PORT = 8080
@@ -44,7 +49,28 @@ DEFAULT_VERIFY_SSL = True
 DEFAULT_SCAN_INTERVAL = 60  # seconds
 DEFAULT_OFFLINE_MULTIPLIER = 2.0
 DEFAULT_OFFLINE_FALLBACK_HOURS = 24
+DEFAULT_ENABLE_MQTT = False
+DEFAULT_MQTT_TOPIC_PREFIX = "application/+/device/+/event/+"
 MIN_OFFLINE_THRESHOLD_SECONDS = 300  # 5 minutes
 PROFILE_CACHE_TTL = timedelta(minutes=15)
 GRPC_TIMEOUT_SECONDS = 15.0
 PAGE_SIZE = 100
+
+# Home Assistant events (Phase 2 & 3)
+EVENT_CHIRPSTACK_UPLINK = f"{DOMAIN}_uplink"
+EVENT_CHIRPSTACK_JOIN = f"{DOMAIN}_join"
+EVENT_CHIRPSTACK_STATUS = f"{DOMAIN}_status"
+EVENT_CHIRPSTACK_EVENT = f"{DOMAIN}_event"
+
+# Home Assistant services (Phase 3)
+SERVICE_ENQUEUE_DOWNLINK = "enqueue_downlink"
+SERVICE_FLUSH_QUEUE = "flush_queue"
+
+ATTR_DEV_EUI = "dev_eui"
+ATTR_DEVICE_ID = "device_id"
+ATTR_F_PORT = "f_port"
+ATTR_CONFIRMED = "confirmed"
+ATTR_PAYLOAD_HEX = "payload_hex"
+ATTR_PAYLOAD_BASE64 = "payload_base64"
+ATTR_JSON_OBJECT = "json_object"
+ATTR_ENTRY_ID = "entry_id"
