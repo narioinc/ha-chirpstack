@@ -5,10 +5,10 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from chirpstack_api import api as chirpstack_api
-from google.protobuf.timestamp_pb2 import Timestamp
 import grpc
 import pytest
+from chirpstack_api import api as chirpstack_api
+from google.protobuf.timestamp_pb2 import Timestamp
 
 from custom_components.chirpstack.api import (
     ChirpStackAuthError,
