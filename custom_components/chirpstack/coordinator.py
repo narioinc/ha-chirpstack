@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 from collections.abc import Callable
 from dataclasses import replace
@@ -362,20 +363,16 @@ class ChirpStackTenantCoordinator(DataUpdateCoordinator[TenantSnapshot]):
                     devices[dev.dev_eui] = dev
                     if dev.device_profile_id:
                         profile_ids.add(dev.device_profile_id)
-                    try:
+                    with contextlib.suppress(ChirpStackError):
                         queue_items = await self.client.get_queue(dev.dev_eui, api_key)
                         pending_downlinks[dev.dev_eui] = len(queue_items)
-                    except ChirpStackError:
-                        pass
 
-                try:
+                with contextlib.suppress(ChirpStackError):
                     app_mc = await self.client.list_multicast_groups(
                         app.application_id, api_key
                     )
                     for mc in app_mc:
                         multicast_groups[mc.multicast_group_id] = mc
-                except ChirpStackError:
-                    pass
 
             # Phase 4: Gateways + 24h RX/TX metrics
             gateways: dict[str, GatewayInfo] = {}
@@ -386,12 +383,10 @@ class ChirpStackTenantCoordinator(DataUpdateCoordinator[TenantSnapshot]):
                 for gw in gw_list:
                     rx_24h: int | None = None
                     tx_24h: int | None = None
-                    try:
+                    with contextlib.suppress(ChirpStackError):
                         rx_24h, tx_24h = await self.client.get_gateway_metrics(
                             gw.gateway_id, api_key
                         )
-                    except ChirpStackError:
-                        pass
                     gateways[gw.gateway_id] = replace(
                         gw, rx_packets_24h=rx_24h, tx_packets_24h=tx_24h
                     )
