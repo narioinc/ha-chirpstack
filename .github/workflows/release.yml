@@ -1,0 +1,96 @@
+name: Auto Release
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Bump Version & Create GitHub Release
+    runs-on: ubuntu-latest
+    if: "!startsWith(github.event.head_commit.message, 'chore(release):')"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Calculate next version & update files
+        id: version
+        env:
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          python3 - <<'EOF'
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          manifest_path = Path("custom_components/chirpstack/manifest.json")
+          pyproject_path = Path("pyproject.toml")
+
+          manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+          current = manifest["version"]
+          major, minor, patch = (int(x) for x in current.split("."))
+
+          msg = os.environ.get("COMMIT_MSG", "")
+          if "BREAKING CHANGE" in msg or re.match(r"^[a-z]+(\([^)]+\))?!:", msg):
+              major += 1
+              minor = 0
+              patch = 0
+          elif re.match(r"^feat(\([^)]+\))?:", msg):
+              minor += 1
+              patch = 0
+          else:
+              patch += 1
+
+          new_version = f"{major}.{minor}.{patch}"
+          tag = f"v{new_version}"
+
+          manifest["version"] = new_version
+          manifest_path.write_text(
+              json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+          )
+
+          pyproject_text = pyproject_path.read_text(encoding="utf-8")
+          pyproject_text = re.sub(
+              r'^version\s*=\s*"[^"]+"',
+              f'version = "{new_version}"',
+              pyproject_text,
+              count=1,
+              flags=re.MULTILINE,
+          )
+          pyproject_path.write_text(pyproject_text, encoding="utf-8")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"version={new_version}\n")
+              out.write(f"tag={tag}\n")
+
+          print(f"Bumped version: {current} -> {new_version} ({tag})")
+          EOF
+
+      - name: Commit version bump and push tag
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add custom_components/chirpstack/manifest.json pyproject.toml
+          git commit -m "chore(release): ${{ steps.version.outputs.tag }} [skip ci]"
+          git tag "${{ steps.version.outputs.tag }}"
+          git push origin HEAD:main
+          git push origin "${{ steps.version.outputs.tag }}"
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{ steps.version.outputs.tag }}" \
+            --title "${{ steps.version.outputs.tag }}" \
+            --generate-notes
